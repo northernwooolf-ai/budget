@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=2612141900';
-import { friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS } from './api-common.js?v=2612141900';
-import { pick } from './utils.js?v=2612141900';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=2612141930';
+import { friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS } from './api-common.js?v=2612141930';
+import { pick } from './utils.js?v=2612141930';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -97,6 +97,8 @@ export default {
   saveAccount: (a) => save('accounts', ACCOUNT_FIELDS, a),
   deleteAccount: (id) => remove('accounts', id),
   listBalances: () => run(sb.from('account_balances').select('*')),
+  // Отметка «Сверено»: остаток в приложении совпал с настоящей картой. Может ставить любой участник.
+  markReconciled: (id, clear = false) => run(sb.rpc('mark_reconciled', { p_account: id, p_clear: clear })),
 
   listCategories: () => run(sb.from('categories').select('*').order('sort').order('created_at')),
   saveCategory: (c) => save('categories', CATEGORY_FIELDS, c),

@@ -3,8 +3,8 @@
 import {
   friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS,
   DEFAULT_ACCOUNTS, DEFAULT_CATEGORY_GROUPS, DEFAULT_LOOSE_CATEGORIES,
-} from './api-common.js?v=2612141900';
-import { pick, isoDate, localGet, localSet } from './utils.js?v=2612141900';
+} from './api-common.js?v=2612141930';
+import { pick, isoDate, localGet, localSet } from './utils.js?v=2612141930';
 
 const KEY = 'budget-demo-db-v3';
 const PARTNER_ID = 'demo-partner';
@@ -287,6 +287,14 @@ export default {
     }
     db.accounts = db.accounts.filter((a) => a.id !== id);
     notify();
+  },
+  async markReconciled(id, clear = false) {
+    await delay();
+    const a = mine(db.accounts).find((x) => x.id === id);
+    if (!a) throw new Error('Нет доступа к этому счёту');
+    a.reconciled_at = clear ? null : now();
+    notify();
+    return structuredClone(a);
   },
   async listBalances() {
     const txs = mine(db.transactions);
