@@ -1,32 +1,26 @@
-// Серверная функция recognize для «Семейного бюджета» (Supabase Edge Function).
-// Все обращения приложения к GigaChat идут через неё, ключ GigaChat хранится только в секретах Supabase.
+// Распознавание операций со скриншота банковского приложения через GigaChat.
+// Ключ GigaChat хранится в секретах Supabase (GIGACHAT_AUTH_KEY) и в приложение не попадает.
+// Вызывать могут только вошедшие пользователи (проверка JWT включена по умолчанию).
 //
-// Что умеет (смотрит на поля запроса):
-//   { check: true }                         → проверка ключа: { ok, model, models }
-//   { image, mime, today, categories, accounts } → операции со скриншота банка
-//   { text, today, categories, accounts }   → операции из надиктованного текста
-//   { chat, context, today }                → ответ помощника: { answer }
-//   { advise, income, months, today }       → рекомендуемые лимиты: { limits }
-//   { cashback_list, accounts, categories } → кешбэки из вставленного списка: { cashbacks, unknown }
-//
-// Секреты (Edge Functions → Secrets):
-//   GIGACHAT_AUTH_KEY  — «Ключ авторизации» из личного кабинета GigaChat (Base64 от client_id:secret).
-//                        Подойдут и старые имена: GIGACHAT_KEY, GIGACHAT_API_KEY, GIGACHAT_CREDENTIALS, GIGACHAT_AUTHORIZATION_KEY.
-//   GIGACHAT_SCOPE     — необязательно, по умолчанию GIGACHAT_API_PERS (для ИП/юрлиц: GIGACHAT_API_B2B или GIGACHAT_API_CORP).
-//   GIGACHAT_MODEL     — необязательно, модель для скриншотов, по умолчанию GigaChat-2-Max.
-//   GIGACHAT_TEXT_MODEL — необязательно, модель для текста, по умолчанию та же.
-//   GIGACHAT_CA_CERT   — необязательно, корневой сертификат Минцифры (PEM), если без него не устанавливается связь.
+// Запрос:  { image: "<base64>", mime: "image/png", today: "2026-10-28", categories: [{ id, name, kind }], accounts: [{ id, name, type, last4 }] }
+//          { text: "купил еды на 392 рубля…", today, categories, accounts: [{ id, name, type }] } — надиктованные операции
+//          { chat: [{ role, content }], context: "данные бюджета", today } — вопрос помощнику
+//          { advise: [{ id, name, months: [числа], average }], income, months: ["2026-07", …] } — рекомендованные лимиты
+//          { cashback_list: "текст", accounts: [{ id, name }], categories: [{ id, name }] } — список выбранных кэшбэков
+//          { check: true } — проверить подключение и список доступных моделей
+// Ответ:   { bank, operations: [{ date, time, amount, direction, description, category_id, account_id, card }], rejected }
+//          для чата — { answer: "текст" }; для лимитов — { limits: [{ id, limit, reason }] }
+//          для кэшбэков — { cashbacks: [{ account_id, label, percent, category_ids }], unknown: ["строка"] }
 
-const AUTH_URL = 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
+const OAUTH_URL = 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
 const API_URL = 'https://gigachat.devices.sberbank.ru/api/v1';
-const CA_URL = 'https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt';
-
-const env = (name: string) => Deno.env.get(name)?.trim() || '';
-const AUTH_KEY = ['GIGACHAT_AUTH_KEY', 'GIGACHAT_KEY', 'GIGACHAT_API_KEY', 'GIGACHAT_CREDENTIALS', 'GIGACHAT_AUTHORIZATION_KEY']
-  .map(env).find(Boolean)?.replace(/^Basic\s+/i, '') ?? '';
-const SCOPE = env('GIGACHAT_SCOPE') || 'GIGACHAT_API_PERS';
-const MODEL = env('GIGACHAT_MODEL') || 'GigaChat-2-Max';
-const TEXT_MODEL = env('GIGACHAT_TEXT_MODEL') || MODEL;
+// Сертификаты Минцифры, которыми подписаны серверы GigaChat (ссылка из документации Сбера).
+const CA_URLS = [
+  'https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt',
+  'https://gu-st.ru/content/lending/russian_trusted_sub_ca_pem.crt',
+];
+const MODEL = Deno.env.get('GIGACHAT_MODEL') ?? 'GigaChat-2-Max';
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -34,283 +28,344 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
 class UserError extends Error {}
 
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
+// ---------- Подключение к GigaChat ----------
 
-// ---------- Связь с GigaChat ----------
-
-// Серверы GigaChat подписаны сертификатом Минцифры, которого может не быть в списке доверенных.
-// Сначала пробуем обычный fetch, при ошибке сертификата — с сертификатом Минцифры.
-// deno-lint-ignore no-explicit-any
-let client: any = null;
-let needCa = false;
-
-async function loadCa(): Promise<string> {
-  const pem = env('GIGACHAT_CA_CERT');
-  if (pem) return pem.replace(/\\n/g, '\n');
-  const res = await fetch(CA_URL);
-  if (!res.ok) throw new Error(`сертификат Минцифры не скачался (${res.status})`);
-  return await res.text();
+let httpClient: Deno.HttpClient | null = null;
+async function client(): Promise<Deno.HttpClient> {
+  if (httpClient) return httpClient;
+  if (typeof Deno.createHttpClient !== 'function') {
+    throw new UserError('Сервер Supabase не позволяет подключить сертификат Минцифры для GigaChat');
+  }
+  const caCerts = await Promise.all(CA_URLS.map(async (url) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new UserError('Не удалось скачать сертификат Минцифры для GigaChat');
+    return await res.text();
+  }));
+  httpClient = Deno.createHttpClient({ caCerts });
+  return httpClient;
 }
 
-async function gfetch(url: string, init: RequestInit): Promise<Response> {
-  if (!needCa) {
-    try {
-      return await fetch(url, init);
-    } catch (e) {
-      if (!/certificate|tls|ssl|UnknownIssuer/i.test(String(e))) throw e;
-      needCa = true;
-    }
-  }
-  if (!client) {
-    try {
-      // deno-lint-ignore no-explicit-any
-      client = (Deno as any).createHttpClient({ caCerts: [await loadCa()] });
-    } catch (e) {
-      throw new UserError(`Не удалось установить защищённую связь с GigaChat: ${e instanceof Error ? e.message : e}. Добавьте сертификат Минцифры в секрет GIGACHAT_CA_CERT`);
-    }
-  }
-  // deno-lint-ignore no-explicit-any
-  return await fetch(url, { ...init, client } as any);
-}
-
-let token = { value: '', expires: 0 };
-
+let token: { value: string; expiresAt: number } | null = null;
 async function accessToken(): Promise<string> {
-  if (token.value && token.expires - Date.now() > 60_000) return token.value;
-  if (!AUTH_KEY) throw new UserError('Не задан ключ GigaChat: добавьте секрет GIGACHAT_AUTH_KEY в настройках Edge Functions в Supabase');
-  const res = await gfetch(AUTH_URL, {
+  if (token && token.expiresAt - Date.now() > 60_000) return token.value;
+  const key = Deno.env.get('GIGACHAT_AUTH_KEY');
+  if (!key) throw new UserError('В секретах Supabase не задан GIGACHAT_AUTH_KEY');
+  const res = await fetch(OAUTH_URL, {
     method: 'POST',
+    client: await client(),
     headers: {
-      Authorization: `Basic ${AUTH_KEY}`,
+      Authorization: `Basic ${key}`,
       RqUID: crypto.randomUUID(),
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
     },
-    body: new URLSearchParams({ scope: SCOPE }),
+    body: 'scope=GIGACHAT_API_PERS',
   });
-  if (!res.ok) {
-    const text = await res.text();
-    if (res.status === 401 || res.status === 400) {
-      throw new UserError(`GigaChat не принял ключ (${res.status}). Проверьте секрет GIGACHAT_AUTH_KEY и GIGACHAT_SCOPE (сейчас ${SCOPE}). ${text.slice(0, 200)}`);
-    }
-    throw new UserError(`GigaChat не выдал токен: ${res.status} ${text.slice(0, 200)}`);
-  }
+  if (res.status === 401 || res.status === 400) throw new UserError('Ключ GigaChat не подошёл. Проверьте GIGACHAT_AUTH_KEY');
+  if (!res.ok) throw new UserError(`GigaChat не выдал доступ (код ${res.status})`);
   const data = await res.json();
-  token = { value: data.access_token, expires: Number(data.expires_at) || Date.now() + 25 * 60_000 };
+  token = { value: data.access_token, expiresAt: Number(data.expires_at) };
   return token.value;
 }
 
-async function api(path: string, init: RequestInit = {}): Promise<Response> {
-  const res = await gfetch(`${API_URL}${path}`, {
+async function gigachat(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const res = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${await accessToken()}`, Accept: 'application/json', ...(init.headers ?? {}) },
+    client: await client(),
+    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${await accessToken()}`, Accept: 'application/json' },
   });
-  if (res.status === 401) token = { value: '', expires: 0 };
-  if (!res.ok) {
-    const text = await res.text();
-    if (res.status === 402) throw new UserError('В GigaChat закончились токены: пополните пакет в личном кабинете');
-    if (res.status === 429) throw new UserError('GigaChat просит подождать: слишком много запросов. Попробуйте через минуту');
-    throw new UserError(`GigaChat ответил ошибкой ${res.status}: ${text.slice(0, 300)}`);
+  if (res.ok) return res;
+  // Токен отозвали раньше срока — получить новый и повторить один раз.
+  if (res.status === 401 && !retried) {
+    token = null;
+    return gigachat(path, init, true);
   }
-  return res;
+  const text = await res.text();
+  if (res.status === 402) throw new UserError('Закончился бесплатный лимит GigaChat или эта модель недоступна в бесплатном режиме');
+  if (res.status === 429) throw new UserError('Слишком много запросов к GigaChat. Подождите минуту');
+  throw new UserError(`GigaChat ответил ошибкой ${res.status}: ${text.slice(0, 200)}`);
 }
 
-type Msg = { role: 'system' | 'user' | 'assistant'; content: string; attachments?: string[] };
+// ---------- Распознавание ----------
 
-async function chat(messages: Msg[], model = TEXT_MODEL, temperature = 0.1): Promise<string> {
-  const res = await api('/chat/completions', {
+function prompt(
+  today: string,
+  categories: { id: string; name: string; kind: string }[],
+  accounts: { id: string; name: string; type: string; last4?: string | null }[],
+) {
+  const list = categories.map((c) => `${c.id} | ${c.kind === 'income' ? 'доход' : 'расход'} | ${c.name}`).join('\n');
+  const cards = accounts.map((a) => `${a.id} | ${ACCOUNT_KINDS[a.type] ?? 'счёт'} | ${a.name} | ${a.last4 ?? 'цифры неизвестны'}`).join('\n');
+  return `На изображении — скриншот из банковского приложения (Сбербанк, ОТП, Т-Банк, Озон Банк, МКБ, Wildberries Банк или другого).
+Найди на нём все операции: покупки, оплаты, переводы, пополнения, зачисления.
+Каждая строка операции на скриншоте — отдельный элемент ответа. Если несколько строк одинаковы (та же сумма и то же описание, например несколько поездок в автобусе подряд), верни КАЖДУЮ из них: не объединяй и не убирай повторы. Количество элементов в operations должно совпадать с количеством строк операций на скриншоте.
+Сегодня ${today}. «Сегодня» и «Вчера» переведи в даты; если год не указан — считай, что это ближайшая прошедшая дата.
+Для каждой операции подбери категорию из списка (формат: id | вид | название) или null, если ни одна не подходит:
+${list}
+
+Счета пользователя (формат: id | вид | название | последние 4 цифры карты):
+${cards}
+Если на скриншоте видно, с какой карты операция (последние 4 цифры, название карты, слова «кредитная» или «дебетовая»), укажи account_id этого счёта и цифры в card. Если этого не видно, пиши null: не угадывай.
+
+Ответь ТОЛЬКО JSON без пояснений и без markdown, строго в таком виде:
+{"bank":"название банка или null","operations":[{"date":"ГГГГ-ММ-ДД или null","time":"ЧЧ:ММ или null","amount":123.45,"direction":"expense или income","description":"магазин или описание","category_id":"id из списка или null","account_id":"id из списка счетов или null","card":"последние 4 цифры карты со скриншота или null"}]}
+Сумму пиши положительным числом без знака и валюты. Списания и покупки — expense, зачисления и пополнения — income.`;
+}
+
+// «1 874,50», «1.874,50», «1,874.50», 1874.5 → 1874.5. Последний из знаков «,» или «.» — дробный.
+function parseAmount(value: unknown): number {
+  if (typeof value === 'number') return Math.abs(value);
+  const s = String(value ?? '').replace(/[^\d.,]/g, '');
+  const last = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  const decimals = last >= 0 && s.length - last - 1 <= 2;
+  const whole = (decimals ? s.slice(0, last) : s).replace(/[.,]/g, '');
+  return Math.abs(Number(decimals ? `${whole}.${s.slice(last + 1)}` : whole));
+}
+
+function parseAnswer(text: string) {
+  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
+  if (start < 0 || end < start) throw new UserError('GigaChat не нашёл операций');
+  let data;
+  try { data = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new UserError('GigaChat вернул ответ в неожиданном виде, попробуйте ещё раз'); }
+  const all = (Array.isArray(data.operations) ? data.operations : [])
+    .map((o: Record<string, unknown>) => ({
+      date: typeof o.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : null,
+      time: typeof o.time === 'string' ? o.time : null,
+      amount: parseAmount(o.amount),
+      direction: o.direction === 'income' ? 'income' : 'expense',
+      description: String(o.description ?? '').slice(0, 200),
+      category_id: typeof o.category_id === 'string' ? o.category_id : null,
+      account_id: typeof o.account_id === 'string' ? o.account_id : null,
+      card: String(o.card ?? '').match(/\d{4}/)?.[0] ?? null,
+    }));
+  const operations = all.filter((o: { amount: number }) => o.amount > 0);
+  return {
+    bank: typeof data.bank === 'string' ? data.bank : null,
+    operations,
+    rejected: all.length - operations.length, // строки, где не удалось разобрать сумму
+  };
+}
+
+async function recognize(body: { image: string; mime?: string; today?: string; categories?: []; accounts?: [] }) {
+  if (body.image.length * 3 / 4 > MAX_IMAGE_BYTES) throw new UserError('Скриншот слишком большой (больше 8 МБ)');
+  const bytes = Uint8Array.from(atob(body.image), (c) => c.charCodeAt(0));
+  const mime = body.mime ?? 'image/png';
+
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: mime }), `screenshot.${mime.split('/')[1] ?? 'png'}`);
+  form.append('purpose', 'general');
+  const file = await (await gigachat('/files', { method: 'POST', body: form })).json();
+
+  try {
+    const res = await gigachat('/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: MODEL,
+        temperature: 0.1,
+        messages: [{
+          role: 'user',
+          content: prompt(body.today ?? new Date().toISOString().slice(0, 10), body.categories ?? [], body.accounts ?? []),
+          attachments: [file.id],
+        }],
+      }),
+    });
+    const answer = await res.json();
+    return parseAnswer(answer.choices?.[0]?.message?.content ?? '');
+  } finally {
+    // Скриншот больше не нужен — удаляем его из хранилища GigaChat до ответа приложению.
+    try { await gigachat(`/files/${file.id}/delete`, { method: 'POST' }); } catch { /* не мешаем ответу */ }
+  }
+}
+
+async function complete(messages: { role: string; content: string }[], temperature: number): Promise<string> {
+  const res = await gigachat('/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, temperature, max_tokens: 4096 }),
+    body: JSON.stringify({ model: MODEL, temperature, messages }),
   });
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content ?? '';
+  const answer = await res.json();
+  return answer.choices?.[0]?.message?.content ?? '';
 }
 
-async function upload(base64: string, mime: string): Promise<string> {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const form = new FormData();
-  form.append('file', new Blob([bytes], { type: mime }), `screenshot.${mime.split('/')[1] || 'jpg'}`);
-  form.append('purpose', 'general');
-  const res = await api('/files', { method: 'POST', body: form });
-  return (await res.json()).id;
+// ---------- Надиктованные операции ----------
+
+const WEEKDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+const ACCOUNT_KINDS: Record<string, string> = {
+  cash: 'наличные', debit: 'дебетовая карта', credit: 'кредитная карта', deposit: 'вклад',
+  investment: 'инвестиции', lent: 'расчёты с человеком', borrowed: 'кредит',
+};
+
+async function dictation(body: { text: string; today?: string; categories?: []; accounts?: [] }) {
+  const text = body.text.trim().slice(0, 2000);
+  if (!text) throw new UserError('Ничего не надиктовано');
+  const today = body.today ?? new Date().toISOString().slice(0, 10);
+  const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
+  const categories = (body.categories ?? []) as { id: string; name: string; kind: string }[];
+  const accounts = (body.accounts ?? []) as { id: string; name: string; type: string }[];
+  const content = `Пользователь надиктовал голосом одну или несколько операций семейного бюджета. Текст получен распознаванием речи, в нём бывают ошибки.
+Сегодня ${today}, ${weekday}. «Сегодня», «вчера», «позавчера», дни недели переведи в даты; если дата не названа — сегодня.
+Счета (формат: id | вид | название):
+${accounts.map((a) => `${a.id} | ${ACCOUNT_KINDS[a.type] ?? 'счёт'} | ${a.name}`).join('\n')}
+Категории (формат: id | вид | название):
+${categories.map((c) => `${c.id} | ${c.kind === 'income' ? 'доход' : 'расход'} | ${c.name}`).join('\n')}
+
+Ответь ТОЛЬКО JSON без пояснений и без markdown, строго в таком виде:
+{"operations":[{"date":"ГГГГ-ММ-ДД","amount":123.45,"direction":"expense или income","description":"кратко: что купили или откуда деньги","category_id":"id из списка или null","account_id":"id из списка или null"}]}
+Сумму пиши положительным числом («полторы тысячи» — 1500, «392 рубля 50 копеек» — 392.5). Покупки и оплаты — expense, зарплата, возвраты и поступления — income.
+Счёт выбирай по банку и виду карты из текста («дебетовая тинькофф» — дебетовая карта Т-Банка, «налом» — наличные); если счёт не назван — null.
+
+Текст: «${text}»`;
+  return parseAnswer(await complete([{ role: 'user', content }], 0.1));
 }
 
-async function removeFile(id: string) {
-  try { await api(`/files/${id}/delete`, { method: 'POST' }); } catch { /* не страшно */ }
+// ---------- Помощник: вопросы о бюджете ----------
+
+const MAX_CONTEXT = 60_000;
+
+async function chat(body: { chat: { role: string; content: string }[]; context?: string; today?: string }) {
+  const history = body.chat
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .slice(-12)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }));
+  if (!history.length || history[history.length - 1].role !== 'user') throw new UserError('Не передан вопрос');
+  const system = `Ты — помощник в приложении «Семейный бюджет». Сегодня ${body.today ?? new Date().toISOString().slice(0, 10)}.
+Отвечай по-русски, коротко и по делу: 1–5 предложений или короткий список. Без markdown-таблиц и заголовков.
+Опирайся только на данные бюджета ниже. Если данных не хватает — честно скажи, чего не хватает. Не придумывай суммы.
+Суммы пиши в рублях с пробелами между тысячами, например «12 345 ₽». Готовые итоги в данных уже посчитаны — бери их, а не складывай сам.
+Вопрос «какой картой платить» решай по кэшбэкам этого месяца: подбери категорию кэшбэка по смыслу покупки (цветы — «Цветы», иначе «Все покупки»), назови карту и процент.
+
+Данные бюджета:
+${String(body.context ?? '').slice(0, MAX_CONTEXT)}`;
+  return { answer: (await complete([{ role: 'system', content: system }, ...history], 0.3)).trim() };
 }
 
-// Модель отвечает JSON, иногда внутри ```json … ``` или с пояснениями вокруг.
-function parseJson(text: string): any {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? text;
-  const start = fenced.search(/[[{]/);
-  const end = Math.max(fenced.lastIndexOf('}'), fenced.lastIndexOf(']'));
-  if (start < 0 || end < start) throw new UserError('GigaChat ответил не в том формате, попробуйте ещё раз');
-  try {
-    return JSON.parse(fenced.slice(start, end + 1));
-  } catch {
-    throw new UserError('GigaChat ответил не в том формате, попробуйте ещё раз');
-  }
-}
+// ---------- Рекомендованные лимиты по категориям ----------
 
-// ---------- Операции: скриншоты и диктовка ----------
+type SpendRow = { id: string; name: string; months: number[]; average: number };
 
-type Category = { id: string; name: string; kind: string };
-type Account = { id: string; name: string; type?: string; last4?: string | null };
+async function adviseLimits(body: { advise: SpendRow[]; income?: number; months?: string[] }) {
+  const rows = body.advise.slice(0, 200);
+  const lines = rows.map((r) => `${r.id} | ${String(r.name).slice(0, 80)} | ${r.months.join(', ')} | среднее ${r.average}`).join('\n');
+  const content = `Ты помогаешь семье вести бюджет. Ниже расходы по категориям за месяцы: ${(body.months ?? []).join(', ')}.
+Формат строки: id | категория | сумма за каждый месяц в рублях | среднее в месяц.
+${lines}
+${body.income ? `Средний доход семьи в месяц: ${body.income} ₽.` : ''}
 
-const listCategories = (cats: Category[] = []) =>
-  cats.map((c) => `${c.id} | ${c.kind === 'income' ? 'доход' : 'расход'} | ${c.name}`).join('\n') || '(нет)';
-const listAccounts = (accs: Account[] = []) =>
-  accs.map((a) => `${a.id} | ${a.name}${a.type ? ` | ${a.type}` : ''}${a.last4 ? ` | *${a.last4}` : ''}`).join('\n') || '(нет)';
+Предложи месячный лимит для КАЖДОЙ категории из списка:
+- за основу возьми среднее;
+- разовый всплеск в одном месяце (крупная покупка) не закладывай целиком;
+- обязательные и регулярные платежи (ЖКХ, связь, подписки, кредиты, лекарства) не занижай;
+- для необязательных трат (кафе, развлечения, сладости, такси) предлагай на 5–10% ниже среднего, чтобы было на чём сэкономить;
+${body.income ? '- сумма всех лимитов не должна превышать средний доход;\n' : ''}- округляй до 100 ₽.
 
-const OPS_FORMAT = `Ответь только JSON без пояснений:
-{"bank": "название банка или null", "operations": [
-  {"date": "ГГГГ-ММ-ДД", "time": "ЧЧ:ММ или null", "amount": число без знака, "direction": "expense" или "income",
-   "description": "магазин или краткое описание", "category_id": "id из списка категорий или null",
-   "account_id": "id из списка счетов или null", "card": "последние 4 цифры карты, если видны, иначе null"}
-]}
-Правила:
-- direction: покупка, оплата, списание, снятие — expense; зачисление, зарплата, возврат, кешбэк, входящий перевод — income.
-- category_id выбирай только из категорий того же вида (расход/доход). Если не подходит ни одна, ставь null.
-- account_id ставь, только если карта или счёт явно названы или совпадают последние цифры. Иначе null.
-- Сумма — число в рублях, копейки через точку. Пропускай операции без суммы.`;
-
-function cleanOps(raw: any, body: any) {
-  const cats = new Map((body.categories ?? []).map((c: Category) => [c.id, c]));
-  const accs = new Set((body.accounts ?? []).map((a: Account) => a.id));
-  const list = Array.isArray(raw?.operations) ? raw.operations : Array.isArray(raw) ? raw : [];
-  let rejected = 0;
-  const operations = [];
-  for (const op of list) {
-    const amount = Math.abs(Number(String(op?.amount ?? '').replace(/\s/g, '').replace(',', '.')));
-    if (!amount || !Number.isFinite(amount)) { rejected++; continue; }
-    const direction = op.direction === 'income' ? 'income' : 'expense';
-    const cat = cats.get(op.category_id) as Category | undefined;
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(op.date ?? '') ? op.date : body.today;
-    operations.push({
-      date,
-      time: /^\d{1,2}:\d{2}$/.test(op.time ?? '') ? op.time : null,
-      amount: Math.round(amount * 100) / 100,
-      direction,
-      description: String(op.description ?? '').trim().slice(0, 200),
-      category_id: cat && cat.kind === direction ? cat.id : null,
-      account_id: accs.has(op.account_id) ? op.account_id : null,
-      card: /^\d{4}$/.test(String(op.card ?? '')) ? String(op.card) : null,
-    });
-  }
-  return { bank: typeof raw?.bank === 'string' && raw.bank.trim() ? raw.bank.trim() : null, operations, rejected };
-}
-
-async function recognizeImage(body: any) {
-  const fileId = await upload(body.image, body.mime || 'image/jpeg');
-  try {
-    const answer = await chat([
-      { role: 'system', content: `Ты разбираешь скриншоты истории операций из банковских приложений. Сегодня ${body.today}. Если на скриншоте написано «Сегодня» или «Вчера», переведи в дату. Если год не указан, бери ближайший прошедший.\n${OPS_FORMAT}` },
-      {
-        role: 'user',
-        content: `Категории (id | вид | название):\n${listCategories(body.categories)}\n\nСчета (id | название | тип | последние цифры):\n${listAccounts(body.accounts)}\n\nНайди на скриншоте все операции.`,
-        attachments: [fileId],
-      },
-    ], MODEL);
-    return cleanOps(parseJson(answer), body);
-  } finally {
-    await removeFile(fileId);
-  }
-}
-
-async function recognizeText(body: any) {
-  const answer = await chat([
-    { role: 'system', content: `Ты разбираешь надиктованные голосом траты и доходы семьи. Сегодня ${body.today}. «Вчера», «позавчера», дни недели переводи в дату. Если дата не названа, ставь сегодняшнюю. Текст распознан из речи, поэтому в нём бывают ошибки: «тинек» — Тинькофф (Т-Банк), «сбер» — Сбербанк, числа могут быть словами («триста девяносто два» = 392, «полторы тысячи» = 1500). bank всегда null.\n${OPS_FORMAT}` },
-    {
-      role: 'user',
-      content: `Категории (id | вид | название):\n${listCategories(body.categories)}\n\nСчета (id | название | тип | последние цифры):\n${listAccounts(body.accounts)}\n\nТекст: «${String(body.text).slice(0, 2000)}»`,
-    },
-  ]);
-  const result = cleanOps(parseJson(answer), body);
-  return { ...result, bank: null };
-}
-
-// ---------- Помощник, лимиты, кешбэки ----------
-
-async function ask(body: any) {
-  const history = (Array.isArray(body.chat) ? body.chat : []).slice(-12)
-    .filter((m: any) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-    .map((m: any) => ({ role: m.role, content: m.content.slice(0, 4000) }));
-  const answer = await chat([
-    { role: 'system', content: `Ты помощник по семейному бюджету. Сегодня ${body.today}. Отвечай по-русски, коротко и по делу, опираясь только на данные ниже. Суммы в рублях. Если данных не хватает, так и скажи.\n\nДанные бюджета:\n${String(body.context ?? '').slice(0, 60000)}` },
-    ...history,
-  ], TEXT_MODEL, 0.3);
-  return { answer: answer.trim() };
-}
-
-async function adviseLimits(body: any) {
-  const rows = (body.advise ?? []).map((r: any) =>
-    `${r.id} | ${r.name} | по месяцам: ${(r.months ?? []).map((v: number) => Math.round(v)).join(', ')} | в среднем: ${Math.round(r.average)}`).join('\n');
-  const answer = await chat([
-    { role: 'system', content: `Ты финансовый помощник семьи. Предложи разумные лимиты трат по категориям на период, опираясь на траты прошлых месяцев и доход. Лимит — целое число рублей, округлённое до сотен. Где траты нерегулярные, не завышай лимит по разовым всплескам. Причина — одна короткая фраза.\nОтветь только JSON: {"limits": [{"id": "id категории", "limit": число, "reason": "почему"}]}` },
-    { role: 'user', content: `Начало периода: ${body.today}. Месяцы: ${(body.months ?? []).join(', ')}. Доход за период: ${Math.round(body.income ?? 0)}.\nКатегории (id | название | траты по месяцам | среднее):\n${rows}` },
-  ]);
-  const ids = new Set((body.advise ?? []).map((r: any) => r.id));
-  const limits = (parseJson(answer)?.limits ?? [])
-    .filter((l: any) => ids.has(l.id) && Number(l.limit) > 0)
-    .map((l: any) => ({ id: l.id, limit: Math.round(Number(l.limit)), reason: String(l.reason ?? '').slice(0, 200) }));
+Ответь ТОЛЬКО JSON без пояснений и без markdown, строго в таком виде:
+{"limits":[{"id":"id из списка","limit":12300,"reason":"почему такой лимит, до 8 слов"}]}`;
+  const text = await complete([{ role: 'user', content }], 0.2);
+  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
+  let data;
+  try { data = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new UserError('GigaChat вернул ответ в неожиданном виде, попробуйте ещё раз'); }
+  const known = new Set(rows.map((r) => r.id));
+  const limits = (Array.isArray(data.limits) ? data.limits : [])
+    .filter((l: Record<string, unknown>) => known.has(String(l.id)))
+    .map((l: Record<string, unknown>) => ({
+      id: String(l.id),
+      limit: Math.max(100, Math.round(parseAmount(l.limit) / 100) * 100),
+      reason: String(l.reason ?? '').slice(0, 80),
+    }))
+    .filter((l: { limit: number }) => Number.isFinite(l.limit));
+  if (!limits.length) throw new UserError('GigaChat не предложил лимитов, попробуйте ещё раз');
   return { limits };
 }
 
-async function parseCashbacks(body: any) {
-  const answer = await chat([
-    { role: 'system', content: `Ты разбираешь список кешбэков по банковским картам на месяц. Список вставлен из заметок или банка: карта может быть названа строкой перед её кешбэками. Для каждой категории кешбэка найди карту из списка карт и подходящие категории расходов (может быть несколько или ни одной, если кешбэк на все покупки). Строки, которые не удалось отнести к карте, верни в unknown.\nОтветь только JSON: {"cashbacks": [{"account_id": "id карты", "label": "название категории кешбэка как в списке", "percent": число, "category_ids": ["id категории"]}], "unknown": ["строка"]}` },
-    { role: 'user', content: `Карты (id | название):\n${(body.accounts ?? []).map((a: Account) => `${a.id} | ${a.name}`).join('\n')}\n\nКатегории расходов (id | вид | название):\n${listCategories(body.categories)}\n\nСписок:\n${String(body.cashback_list ?? '').slice(0, 8000)}` },
-  ]);
-  const raw = parseJson(answer);
-  const accs = new Set((body.accounts ?? []).map((a: Account) => a.id));
-  const cats = new Set((body.categories ?? []).map((c: Category) => c.id));
-  const unknown: string[] = (Array.isArray(raw?.unknown) ? raw.unknown : []).map(String);
+// ---------- Список выбранных кэшбэков ----------
+
+type Named = { id: string; name: string };
+
+// Карты и категории в запросе пронумерованы: короткий номер GigaChat не перепутает, в отличие от длинного id.
+async function parseCashbacks(body: { cashback_list: string; accounts?: Named[]; categories?: Named[] }) {
+  const cards = (body.accounts ?? []).slice(0, 50), categories = (body.categories ?? []).slice(0, 300);
+  const numbered = (list: Named[]) => list.map((x, i) => `${i + 1} | ${String(x.name).slice(0, 80)}`).join('\n');
+  const content = `Ниже список кэшбэков, которые человек выбрал в банках на месяц. Разбери его.
+
+Карты (номер | название):
+${numbered(cards)}
+
+Категории расходов (номер | название):
+${numbered(categories)}
+
+Правила:
+- одна запись на каждую пару «карта + категория кэшбэка»; карта может стоять заголовком над несколькими строками или повторяться в каждой строке;
+- карта — номер из списка карт, название в тексте совпадает с ним, возможно с другим регистром или сокращено;
+- label — название категории кэшбэка как в тексте, с большой буквы, без процента и названия карты;
+- percent — процент числом;
+- categories — номера категорий расходов, к которым относится этот кэшбэк, только действительно подходящие; для «Все покупки» и если подходящих нет — пустой список;
+- строки, где не удалось понять карту или процент, выпиши в unknown как есть; ничего не придумывай.
+
+Ответь ТОЛЬКО JSON без пояснений и без markdown, строго в таком виде:
+{"cashbacks":[{"card":1,"label":"Супермаркеты","percent":5,"categories":[2,7]}],"unknown":["строка"]}
+
+Список:
+${String(body.cashback_list).slice(0, 4000)}`;
+  const text = await complete([{ role: 'user', content }], 0.1);
+  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
+  let data;
+  try { data = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new UserError('GigaChat вернул ответ в неожиданном виде, попробуйте ещё раз'); }
+  const unknown = (Array.isArray(data.unknown) ? data.unknown : []).map((s: unknown) => String(s).slice(0, 200));
   const cashbacks = [];
-  for (const c of Array.isArray(raw?.cashbacks) ? raw.cashbacks : []) {
-    const percent = Number(String(c?.percent ?? '').replace(',', '.').replace('%', ''));
-    const label = String(c?.label ?? '').trim();
-    if (!label || !percent) continue;
-    if (!accs.has(c.account_id)) { unknown.push(`${label} ${percent}%`); continue; }
-    cashbacks.push({
-      account_id: c.account_id, label, percent,
-      category_ids: (Array.isArray(c.category_ids) ? c.category_ids : []).filter((id: string) => cats.has(id)),
-    });
+  for (const c of Array.isArray(data.cashbacks) ? data.cashbacks : []) {
+    const account = cards[Number(c.card) - 1];
+    const label = String(c.label ?? '').trim().slice(0, 60);
+    const percent = Number(String(c.percent ?? '').replace(',', '.').replace(/[^\d.]/g, ''));
+    if (!account || !label || !(percent > 0 && percent <= 100)) {
+      unknown.push(`${label || 'Без названия'} ${c.percent ?? ''}%`.trim());
+      continue;
+    }
+    const category_ids = (Array.isArray(c.categories) ? c.categories : [])
+      .map((n: unknown) => categories[Number(n) - 1]?.id).filter(Boolean);
+    cashbacks.push({ account_id: account.id, label, percent, category_ids: [...new Set(category_ids)] });
   }
   return { cashbacks, unknown };
 }
 
-async function check() {
-  const res = await api('/models');
-  const data = await res.json();
-  const models = (data.data ?? []).map((m: any) => m.id);
-  return { ok: true, model: MODEL, models };
+// Пользоваться распознаванием могут только участники семейного бюджета,
+// а не любой, кто зарегистрировался в приложении.
+async function requireMember(req: Request) {
+  const url = Deno.env.get('SUPABASE_URL');
+  const apikey = Deno.env.get('SUPABASE_ANON_KEY') ?? req.headers.get('apikey') ?? '';
+  const res = await fetch(`${url}/rest/v1/rpc/my_household_id`, {
+    method: 'POST',
+    headers: { apikey, Authorization: req.headers.get('Authorization') ?? '', 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  const household = res.ok ? await res.json() : null;
+  if (!household) throw new UserError('Распознавание доступно только участникам семейного бюджета');
 }
-
-// ---------- Вход ----------
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return json({ error: 'Нужен POST-запрос' }, 405);
-  let body: any;
-  try { body = await req.json(); } catch { return json({ error: 'Запрос не в формате JSON' }, 400); }
   try {
-    if (body.check) return json(await check());
-    if (typeof body.image === 'string' && body.image) return json(await recognizeImage(body));
-    if (typeof body.text === 'string') {
-      if (!body.text.trim()) return json({ error: 'Пустой текст' }, 400);
-      return json(await recognizeText(body));
+    await requireMember(req);
+    const body = await req.json();
+    if (body.check) {
+      const models = await (await gigachat('/models')).json();
+      return json({ ok: true, model: MODEL, models: (models.data ?? []).map((m: { id: string }) => m.id) });
     }
-    if (Array.isArray(body.chat)) return json(await ask(body));
+    if (Array.isArray(body.chat)) return json(await chat(body));
     if (Array.isArray(body.advise)) return json(await adviseLimits(body));
     if (typeof body.cashback_list === 'string') return json(await parseCashbacks(body));
-    return json({ error: 'Не передано изображение' }, 400);
+    if (typeof body.text === 'string') return json(await dictation(body));
+    if (typeof body.image !== 'string') return json({ error: 'Не передано изображение' }, 400);
+    return json(await recognize(body));
   } catch (e) {
-    console.error(e);
-    const message = e instanceof UserError ? e.message : `Ошибка распознавания: ${e instanceof Error ? e.message : String(e)}`;
-    return json({ error: message }, e instanceof UserError ? 422 : 500);
+    const message = e instanceof UserError ? e.message : `Ошибка распознавания: ${(e as Error).message}`;
+    return json({ error: message }, e instanceof UserError ? 400 : 500);
   }
 });
