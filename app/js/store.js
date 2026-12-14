@@ -1,7 +1,7 @@
 // Состояние приложения и действия над ним. Экраны читают state и вызывают эти функции.
 import { reactive } from 'vue';
-import { api, isDemo } from './api.js?v=2612141900';
-import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2612141900';
+import { api, isDemo } from './api.js?v=2612141930';
+import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2612141930';
 
 export const state = reactive({
   isDemo,
@@ -328,6 +328,8 @@ export const saveAccount = (a) => act(() => api.saveAccount(a), 'Счёт сох
 export const saveStartBalances = (changes) => act(async () => {
   for (const { account, initial_balance } of changes) await api.saveAccount({ ...account, initial_balance });
 }, 'Стартовые остатки сохранены');
+export const markReconciled = (a, clear = false) =>
+  act(() => api.markReconciled(a.id, clear), clear ? 'Отметка сверки снята' : `«${a.name}»: сверено`);
 export const deleteAccount = (id) => act(() => api.deleteAccount(id), 'Счёт удалён');
 export const saveCategory = (c) => act(() => api.saveCategory(c), 'Категория сохранена');
 // Лимиты сразу для нескольких категорий: [{ category, monthly_limit, limit_from, limit_until }].

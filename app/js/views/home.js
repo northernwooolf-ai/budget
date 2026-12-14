@@ -1,15 +1,15 @@
 // Главная: сводка, счета по группам, выписка по счёту и редактор счёта.
 import { ref, reactive, computed, watch } from 'vue';
-import { api } from '../api.js?v=2612141900';
-import { state, isAdmin, saveAccount, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612141900';
-import { limitStatus } from '../categories.js?v=2612141900';
-import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612141900';
-import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso } from '../utils.js?v=2612141900';
-import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612141900';
-import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612141900';
-import { useLookups, swipeDelete } from './operations.js?v=2612141900';
-import { CashbackCard } from './cashback.js?v=2612141900';
-import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612141900';
+import { api } from '../api.js?v=2612141930';
+import { state, isAdmin, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612141930';
+import { limitStatus } from '../categories.js?v=2612141930';
+import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612141930';
+import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso } from '../utils.js?v=2612141930';
+import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612141930';
+import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612141930';
+import { useLookups, swipeDelete } from './operations.js?v=2612141930';
+import { CashbackCard } from './cashback.js?v=2612141930';
+import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612141930';
 
 const balanceOf = (a) => state.balances[a.id] ?? Number(a.initial_balance);
 
@@ -18,6 +18,19 @@ function creditInfo(a) {
   const balance = balanceOf(a), { limit, available, debt } = creditState(a, balance);
   // В строке уже видна одна из сумм, рядом показываем вторую.
   return balance > 0 ? `долг ${money(debt)} из ${money(limit)}` : `доступно ${money(available)} из ${money(limit)}`;
+}
+
+// Дата последней сверки с настоящей картой.
+function reconcileInfo(a) {
+  if (!a.reconciled_at) return null;
+  const at = new Date(a.reconciled_at);
+  const now = new Date();
+  const sameDay = at.toDateString() === now.toDateString();
+  const opts = { day: 'numeric', month: 'short', ...(at.getFullYear() !== now.getFullYear() ? { year: '2-digit' } : {}) };
+  return {
+    short: sameDay ? 'сегодня' : at.toLocaleDateString('ru-RU', opts),
+    full: at.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }),
+  };
 }
 
 const AccountRow = {
@@ -31,7 +44,8 @@ const AccountRow = {
       || (props.archived ? typeOf(props.account).label : ''));
     const archive = (value) => setArchived('accounts', props.account, value).catch(() => {});
     const remove = () => deleteAccount(props.account.id).catch(() => {});
-    return { balance, sub, archive, remove, money, admin: computed(isAdmin) };
+    const rec = computed(() => reconcileInfo(props.account));
+    return { balance, sub, rec, archive, remove, money, admin: computed(isAdmin) };
   },
   template: `
     <div :class="['row', 's-item', { muted: archived }]">
@@ -41,6 +55,7 @@ const AccountRow = {
         <span class="tx-main">
           <span class="tx-title">{{ account.name }}</span>
           <span class="tx-sub">{{ sub }}</span>
+          <span v-if="rec" class="tx-sub rec-mark">✓ сверено {{ rec.short }}</span>
         </span>
         <span :class="['tx-amount', { negative: balance < 0 }]">{{ money(balance) }}</span>
       </button>
@@ -290,8 +305,14 @@ const AccountStatement = {
       });
     });
 
+    const rec = computed(() => reconcileInfo(account.value));
+    const recBusy = ref(false);
+    async function reconcile(clear = false) {
+      recBusy.value = true;
+      try { await markReconciled(account.value, clear); } catch { /* показано */ } finally { recBusy.value = false; }
+    }
     const shortDate = (iso) => parseIso(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: '2-digit' });
-    return { account, balance, items, rows, money, shortDate, creditInfo, swipeDelete, admin: computed(isAdmin) };
+    return { account, balance, items, rows, money, shortDate, rec, recBusy, reconcile, creditInfo, swipeDelete, admin: computed(isAdmin) };
   },
   template: `
     <modal :title="account.icon + ' ' + account.name" @close="$emit('close')">
@@ -303,6 +324,17 @@ const AccountStatement = {
           <div v-if="creditInfo(account)" class="hint">{{ creditInfo(account) }}</div>
         </div>
         <button v-if="admin" class="icon-btn statement-edit" title="Изменить счёт" aria-label="Изменить счёт" @click="$emit('edit-account', account)"><icon name="edit" :size="20"/></button>
+      </div>
+      <div class="card pad reconcile-box">
+        <div class="reconcile-text">
+          <b>Сверка с картой</b>
+          <span v-if="!rec" class="hint">Ещё не проводилась</span>
+          <span v-else class="hint rec-mark">✓ Последняя: {{ rec.full }}</span>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn primary small" :disabled="recBusy" @click="reconcile()">✓ Сумма совпадает с картой</button>
+          <button v-if="rec" type="button" class="btn ghost small" :disabled="recBusy" @click="reconcile(true)">Снять отметку</button>
+        </div>
       </div>
       <p v-if="rows === null" class="empty">Загрузка…</p>
       <p v-else-if="!items.length" class="empty">Движений по счёту пока нет</p>
