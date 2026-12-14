@@ -1,11 +1,11 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
-import { state, isAdmin, canEditTx, saveTransaction, deleteTransaction, toast } from '../store.js?v=2612141700';
-import { money, rub, dayLabel, today, parseAmount, amountToInput, localGet, localSet, bySort } from '../utils.js?v=2612141700';
-import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612141700';
-import { CategoryPicker } from './category-picker.js?v=2612141700';
-import { Icon, Modal, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612141700';
-import { cashbackHint } from './cashback.js?v=2612141700';
-import { CardChip, AccountSelect } from '../cards.js?v=2612141700';
+import { state, isAdmin, canEditTx, canDeleteTx, saveTransaction, deleteTransaction, toast } from '../store.js?v=2612141900';
+import { money, rub, dayLabel, today, parseAmount, amountToInput, localGet, localSet, bySort } from '../utils.js?v=2612141900';
+import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612141900';
+import { CategoryPicker } from './category-picker.js?v=2612141900';
+import { Icon, Modal, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612141900';
+import { cashbackHint } from './cashback.js?v=2612141900';
+import { CardChip, AccountSelect } from '../cards.js?v=2612141900';
 
 // Справочники для быстрого поиска по id — общие для списка и редактора.
 export function useLookups() {
@@ -27,7 +27,7 @@ export const copyOfTx = (t) => ({
 // Свайп влево по операции спрашивает, удалить ли её. Окно одно на всё приложение.
 export const deletingTx = ref(null);
 // Что делает свайп по этой операции; null — свайпа нет: без связи или если её нельзя менять.
-export const swipeDelete = (t) => (!state.offline && canEditTx(t) ? () => { deletingTx.value = t; } : null);
+export const swipeDelete = (t) => (!state.offline && canDeleteTx(t) ? () => { deletingTx.value = t; } : null);
 
 export const TxDeleteConfirm = {
   components: { Modal },
@@ -281,6 +281,7 @@ export const TxEditor = {
     const { categoryById, memberById } = useLookups();
     const admin = isAdmin();
     const readOnly = !canEditTx(t);
+    const canDelete = canDeleteTx(t);
     const activeAccounts = computed(() => state.accounts.filter((a) => !a.archived || a.id === form.account_id || a.id === form.to_account_id));
     const firstAccount = () => state.accounts.find((a) => !a.archived)?.id ?? null;
     const lastAccount = localGet('last-account');
@@ -372,9 +373,9 @@ export const TxEditor = {
         category_id: form.kind === 'transfer' ? null : form.category_id,
         date: form.date || today(),
         note: form.note.trim() || null,
-        // «Чья трата» в интерфейсе больше не выбирается: у старых записей сохраняется,
-        // у новых — тот, кто внёс (на этом держатся права участника).
-        spent_by: admin ? form.spent_by : state.me.user_id,
+        // «Чья трата» в интерфейсе больше не выбирается: у старых записей сохраняется
+        // (участник, поправивший чужую запись, её не присваивает), у новых и копий — тот, кто внёс.
+        spent_by: admin || t?.id ? form.spent_by : state.me.user_id,
       };
       // Уход в минус: первое нажатие предупреждает, второе сохраняет.
       const overdraft = overdraftWarning(draft);
@@ -409,7 +410,7 @@ export const TxEditor = {
 
     return {
       state, form, accountGroups,
-      readOnly, author, busy, error, warning, cashback, amountEl, save, remove, confirmDelete,
+      readOnly, canDelete, author, busy, error, warning, cashback, amountEl, save, remove, confirmDelete,
       title: readOnly ? 'Операция (просмотр)' : t?.id ? 'Операция' : t ? 'Копия операции' : 'Новая операция',
     };
   },
@@ -475,7 +476,7 @@ export const TxEditor = {
       </form>
       <template #footer>
         <template v-if="!readOnly">
-          <button v-if="form.id" type="button" :class="['btn', confirmDelete ? 'danger' : 'danger-ghost']" :disabled="busy" @click="remove">{{ confirmDelete ? 'Точно удалить?' : 'Удалить' }}</button>
+          <button v-if="form.id && canDelete" type="button" :class="['btn', confirmDelete ? 'danger' : 'danger-ghost']" :disabled="busy" @click="remove">{{ confirmDelete ? 'Точно удалить?' : 'Удалить' }}</button>
           <span class="spacer"></span>
           <button type="button" class="btn ghost" @click="$emit('close')">Отмена</button>
           <button type="submit" form="tx-form" class="btn primary" :disabled="busy">

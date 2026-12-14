@@ -3,8 +3,8 @@
 import {
   friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS,
   DEFAULT_ACCOUNTS, DEFAULT_CATEGORY_GROUPS, DEFAULT_LOOSE_CATEGORIES,
-} from './api-common.js?v=2612141700';
-import { pick, isoDate, localGet, localSet } from './utils.js?v=2612141700';
+} from './api-common.js?v=2612141900';
+import { pick, isoDate, localGet, localSet } from './utils.js?v=2612141900';
 
 const KEY = 'budget-demo-db-v3';
 const PARTNER_ID = 'demo-partner';
@@ -41,16 +41,23 @@ function setSession(session) {
   authListeners.forEach((cb) => setTimeout(() => cb(session), 0));
 }
 
-// Те же права, что в базе: счета и категории меняет только администратор,
-// участник — только свои траты и только записи, внесённые им самим.
+// Те же права, что в базе: счета и категории меняет только администратор.
+// Участник правит любую операцию бюджета, не меняя, чья она; добавляет и удаляет — только свои.
 const isAdmin = () => db.members.find((m) => m.user_id === me())?.role === 'admin';
 const DENIED = 'Это может изменить только администратор бюджета';
 function requireAdmin() { if (!isAdmin()) throw new Error(DENIED); }
+const ownedByMe = (t) => t.created_by === me() && (t.spent_by ?? t.created_by) === me();
 function checkTx(obj) {
   if (isAdmin()) return;
   const existing = obj.id && db.transactions.find((t) => t.id === obj.id);
-  const ownedByMe = (t) => t.created_by === me() && (t.spent_by ?? t.created_by) === me();
-  if ((existing && !ownedByMe(existing)) || (obj.spent_by && obj.spent_by !== me())) throw new Error(DENIED);
+  if (existing) {
+    if (obj.spent_by && obj.spent_by !== (existing.spent_by ?? existing.created_by)) throw new Error(DENIED);
+  } else if (obj.spent_by && obj.spent_by !== me()) throw new Error(DENIED);
+}
+function checkTxDelete(id) {
+  if (isAdmin()) return;
+  const existing = db.transactions.find((t) => t.id === id);
+  if (existing && !ownedByMe(existing)) throw new Error(DENIED);
 }
 
 function upsert(table, fields, obj) {
@@ -329,7 +336,7 @@ export default {
     return list.map((t) => ({ id: upsert('transactions', TX_FIELDS, t).id }));
   },
   async deleteTransaction(id) {
-    checkTx({ id });
+    checkTxDelete(id);
     db.transactions = db.transactions.filter((t) => t.id !== id);
     notify();
   },

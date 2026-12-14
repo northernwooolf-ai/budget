@@ -25,6 +25,10 @@ export function friendlyError(err) {
   const msg = err?.message || String(err);
   if (/'liquid' column/i.test(msg)) return new Error('Чтобы отмечать ликвидные вклады, запустите в Supabase файл update-4-liquid.sql');
   if (/'limit_(from|until)' column/i.test(msg)) return new Error('Чтобы задавать срок лимитов, запустите в Supabase файл update-5-limit-period.sql');
+  // Обновление, которое база не пропустила по правам, возвращает 0 строк.
+  if (err?.code === 'PGRST116' || /cannot coerce the result to a single json object/i.test(msg)) {
+    return new Error('База не дала сохранить изменения. Если участник правит чужую операцию, выполните в Supabase файл update-6-member-edit-tx.sql');
+  }
   for (const [re, text] of MESSAGES) if (re.test(msg)) return new Error(text);
   return new Error(msg);
 }
