@@ -1,18 +1,18 @@
 import { createApp, ref, computed, onMounted, onBeforeUnmount } from 'vue';
-import { state, init, undoLast } from './store.js?v=2612141800';
-import { localGet, localSet } from './utils.js?v=2612141800';
-import { Icon } from './components.js?v=2612141800';
-import { appearance } from './appearance.js?v=2612141800';
-import { lock } from './lock.js?v=2612141800';
-import { LockScreen } from './views/lock-screen.js?v=2612141800';
-import { AuthView, OnboardingView } from './views/auth.js?v=2612141800';
-import { OperationsView, TxEditor, TxDeleteConfirm, deletingTx, copyOfTx } from './views/operations.js?v=2612141800';
-import { HomeView } from './views/home.js?v=2612141800';
-import { ReportsView } from './views/reports.js?v=2612141800';
-import { SettingsView } from './views/settings.js?v=2612141800';
-import { ImportView } from './views/import.js?v=2612141800';
-import { AssistantChat } from './views/assistant.js?v=2612141800';
-import { simpleView } from './ui-state.js?v=2612141800';
+import { state, init, undoLast } from './store.js?v=2612141900';
+import { localGet, localSet } from './utils.js?v=2612141900';
+import { Icon } from './components.js?v=2612141900';
+import { appearance } from './appearance.js?v=2612141900';
+import { lock } from './lock.js?v=2612141900';
+import { LockScreen } from './views/lock-screen.js?v=2612141900';
+import { AuthView, OnboardingView } from './views/auth.js?v=2612141900';
+import { OperationsView, TxEditor, TxDeleteConfirm, deletingTx, copyOfTx } from './views/operations.js?v=2612141900';
+import { HomeView } from './views/home.js?v=2612141900';
+import { ReportsView } from './views/reports.js?v=2612141900';
+import { SettingsView } from './views/settings.js?v=2612141900';
+import { ImportView } from './views/import.js?v=2612141900';
+import { AssistantChat } from './views/assistant.js?v=2612141900';
+import { simpleView } from './ui-state.js?v=2612141900';
 
 const TABS = [
   { id: 'home', label: 'Главная', icon: 'home' },

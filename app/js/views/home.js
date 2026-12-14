@@ -1,15 +1,15 @@
 // Главная: сводка, счета по группам, выписка по счёту и редактор счёта.
 import { ref, reactive, computed, watch } from 'vue';
-import { api } from '../api.js?v=2612141800';
-import { state, isAdmin, saveAccount, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612141800';
-import { limitStatus } from '../categories.js?v=2612141800';
-import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612141800';
-import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso } from '../utils.js?v=2612141800';
-import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612141800';
-import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612141800';
-import { useLookups, swipeDelete } from './operations.js?v=2612141800';
-import { CashbackCard } from './cashback.js?v=2612141800';
-import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612141800';
+import { api } from '../api.js?v=2612141900';
+import { state, isAdmin, saveAccount, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612141900';
+import { limitStatus } from '../categories.js?v=2612141900';
+import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612141900';
+import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso } from '../utils.js?v=2612141900';
+import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612141900';
+import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612141900';
+import { useLookups, swipeDelete } from './operations.js?v=2612141900';
+import { CashbackCard } from './cashback.js?v=2612141900';
+import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612141900';
 
 const balanceOf = (a) => state.balances[a.id] ?? Number(a.initial_balance);
 

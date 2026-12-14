@@ -1,13 +1,13 @@
 import { ref, computed, watch } from 'vue';
-import { api } from '../api.js?v=2612141800';
-import { state, isAdmin, updateMyName, updateHouseholdName, signOut, toast } from '../store.js?v=2612141800';
-import { isoDate, addMonths, downloadFile } from '../utils.js?v=2612141800';
-import { Icon } from '../components.js?v=2612141800';
-import { CategoriesSettings } from './categories-settings.js?v=2612141800';
-import { AppearanceSettings } from './appearance-settings.js?v=2612141800';
-import { SecuritySettings } from './lock-screen.js?v=2612141800';
-import { AccountEditor } from './home.js?v=2612141800';
-import { APP_VERSION } from '../config.js?v=2612141800';
+import { api } from '../api.js?v=2612141900';
+import { state, isAdmin, updateMyName, updateHouseholdName, signOut, toast } from '../store.js?v=2612141900';
+import { isoDate, addMonths, downloadFile } from '../utils.js?v=2612141900';
+import { Icon } from '../components.js?v=2612141900';
+import { CategoriesSettings } from './categories-settings.js?v=2612141900';
+import { AppearanceSettings } from './appearance-settings.js?v=2612141900';
+import { SecuritySettings } from './lock-screen.js?v=2612141900';
+import { AccountEditor } from './home.js?v=2612141900';
+import { APP_VERSION } from '../config.js?v=2612141900';
 
 export const SettingsView = {
   components: { Icon, CategoriesSettings, AppearanceSettings, SecuritySettings, AccountEditor },

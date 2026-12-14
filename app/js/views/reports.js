@@ -1,14 +1,14 @@
 import { ref, computed, watch } from 'vue';
-import { api } from '../api.js?v=2612141800';
-import { state, isAdmin } from '../store.js?v=2612141800';
-import { LimitAdvisor, hasAdvice } from './limit-advisor.js?v=2612141800';
-import { expanded, toggleIn } from '../ui-state.js?v=2612141800';
-import { rub, money, isoDate, parseIso, addMonths, monthLabel, bySort, localGet, localSet } from '../utils.js?v=2612141800';
-import { categoryTree, groupLabel, categoryLabel, spendingMaps, limitTree } from '../categories.js?v=2612141800';
-import { RingChart, TrendChart, SLICE_COLORS, OTHER_COLOR } from '../charts.js?v=2612141800';
-import { Icon, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612141800';
-import { swipeDelete } from './operations.js?v=2612141800';
-import { CashbackHistory } from './cashback.js?v=2612141800';
+import { api } from '../api.js?v=2612141900';
+import { state, isAdmin } from '../store.js?v=2612141900';
+import { LimitAdvisor, hasAdvice } from './limit-advisor.js?v=2612141900';
+import { expanded, toggleIn } from '../ui-state.js?v=2612141900';
+import { rub, money, isoDate, parseIso, addMonths, monthLabel, bySort, localGet, localSet } from '../utils.js?v=2612141900';
+import { categoryTree, groupLabel, categoryLabel, spendingMaps, limitTree } from '../categories.js?v=2612141900';
+import { RingChart, TrendChart, SLICE_COLORS, OTHER_COLOR } from '../charts.js?v=2612141900';
+import { Icon, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612141900';
+import { swipeDelete } from './operations.js?v=2612141900';
+import { CashbackHistory } from './cashback.js?v=2612141900';
 
 const limitDate = (iso) => parseIso(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
 
