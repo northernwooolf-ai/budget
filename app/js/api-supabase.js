@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=2611011509';
-import { friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS } from './api-common.js?v=2611011509';
-import { pick } from './utils.js?v=2611011509';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=2612141800';
+import { friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS } from './api-common.js?v=2612141800';
+import { pick } from './utils.js?v=2612141800';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
