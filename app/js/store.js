@@ -1,7 +1,7 @@
 // Состояние приложения и действия над ним. Экраны читают state и вызывают эти функции.
 import { reactive } from 'vue';
-import { api, isDemo } from './api.js?v=2611011509';
-import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2611011509';
+import { api, isDemo } from './api.js?v=2612141800';
+import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2612141800';
 
 export const state = reactive({
   isDemo,
@@ -208,10 +208,12 @@ export const saveCashbackMonth = (rows, removedIds) => act(async () => {
   for (const row of rows) row.id = (await api.saveCashback(row)).id;
 }, 'Кэшбэки сохранены');
 
-// Администратор меняет счета, категории и любые операции; участник — только свои траты.
+// Администратор меняет счета, категории и любые операции.
 export const isAdmin = () => state.me?.role === 'admin';
-// Участник правит запись, только если внёс её сам и она по-прежнему его (её) трата.
-export const canEditTx = (t) => isAdmin() || !t?.id
+// Сумму, категорию, счета, дату и комментарий любой операции может поправить любой участник бюджета.
+export const canEditTx = () => true;
+// Удалить участник может только запись, которую внёс сам и которая по-прежнему его (её) трата.
+export const canDeleteTx = (t) => isAdmin() || !t?.id
   || (t.created_by === state.me?.user_id && (t.spent_by ?? t.created_by) === state.me?.user_id);
 
 async function loadBalances() {
