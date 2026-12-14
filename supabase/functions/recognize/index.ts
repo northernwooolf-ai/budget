@@ -209,27 +209,84 @@ const ACCOUNT_KINDS: Record<string, string> = {
   investment: 'инвестиции', lent: 'расчёты с человеком', borrowed: 'кредит',
 };
 
+// \b в JS не работает с кириллицей, поэтому границы слов заданы через (?<![а-яё]) и (?![а-яё]).
+// Банки, как их пишут в названиях счетов и как их произносят (распознавание речи коверкает названия).
+const BANKS: Record<string, RegExp> = {
+  sber: /сбер/i,
+  tbank: /т-?\s?банк|тбанк|тиньк|тиньф|тинек|тинёк|тинко|tinkoff|tbank/i,
+  otp: /(?<![а-яё])отп(?![а-яё])|otp/i,
+  ozon: /озон|ozon/i,
+  mkb: /(?<![а-яё])мкб(?![а-яё])|московск\S* кредитн/i,
+  wb: /(?<![а-яё])вб(?![а-яё])|wildberries|вайлдбер|вилдбер|валдбер|(?<![a-z])wb(?![a-z])/i,
+  alfa: /альфа|alfa/i,
+};
+const bankOf = (text: string) => Object.keys(BANKS).find((k) => BANKS[k].test(text)) ?? null;
+
+// Вид счёта по словам человека или по сокращению в названии счёта (КК, ДК).
+function kindOf(text: string): string | null {
+  const t = text.toLowerCase();
+  if (/кредитк|кредитн|(?<![а-яё])кк(?![а-яё])/.test(t)) return 'credit';
+  if (/дебетов|дебетк|зарплатн|(?<![а-яё])дк(?![а-яё])/.test(t)) return 'debit';
+  if (/наличн|(?<![а-яё])налом(?![а-яё])|(?<![а-яё])нал(?![а-яё])|(?<![а-яё])(кэш|кеш)(?![а-яё])/.test(t)) return 'cash';
+  return null;
+}
+
+type Acc = { id: string; name: string; type: string };
+
+// GigaChat путает длинные id и похожие карты, поэтому счёт выбираем сами:
+// по банку и виду карты, которые он выписал из текста. Его выбор берём, только если он с этим совпадает.
+function resolveAccount(accounts: Acc[], picked: Acc | undefined, bankSaid: string, kindSaid: string): string | null {
+  const bank = bankOf(bankSaid);
+  const kind = kindOf(kindSaid) ?? (kindSaid === 'credit' || kindSaid === 'debit' || kindSaid === 'cash' ? kindSaid : null);
+  if (!bank && !kind) return picked?.id ?? null;
+  const fits = (a: Acc) => (!bank || bankOf(a.name) === bank) && (!kind || a.type === kind);
+  const candidates = accounts.filter(fits);
+  if (picked && fits(picked)) return picked.id;
+  if (candidates.length === 1) return candidates[0].id;
+  // Несколько подходящих (например, у двоих одинаковые карты) или ни одного: пусть человек выберет сам.
+  return null;
+}
+
 async function dictation(body: { text: string; today?: string; categories?: []; accounts?: [] }) {
   const text = body.text.trim().slice(0, 2000);
   if (!text) throw new UserError('Ничего не надиктовано');
   const today = body.today ?? new Date().toISOString().slice(0, 10);
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
   const categories = (body.categories ?? []) as { id: string; name: string; kind: string }[];
-  const accounts = (body.accounts ?? []) as { id: string; name: string; type: string }[];
+  const accounts = (body.accounts ?? []) as Acc[];
+  // Счета и категории пронумерованы: короткий номер GigaChat не перепутает, в отличие от длинного id.
   const content = `Пользователь надиктовал голосом одну или несколько операций семейного бюджета. Текст получен распознаванием речи, в нём бывают ошибки.
 Сегодня ${today}, ${weekday}. «Сегодня», «вчера», «позавчера», дни недели переведи в даты; если дата не названа — сегодня.
-Счета (формат: id | вид | название):
-${accounts.map((a) => `${a.id} | ${ACCOUNT_KINDS[a.type] ?? 'счёт'} | ${a.name}`).join('\n')}
-Категории (формат: id | вид | название):
-${categories.map((c) => `${c.id} | ${c.kind === 'income' ? 'доход' : 'расход'} | ${c.name}`).join('\n')}
+
+Счета (формат: номер | вид | название). В названиях: КК — кредитная карта, ДК — дебетовая карта, ТБанк = Т-Банк = Тинькофф, ВБ = Wildberries Банк, последнее слово — чей счёт.
+${accounts.map((a, i) => `${i + 1} | ${ACCOUNT_KINDS[a.type] ?? 'счёт'} | ${a.name}`).join('\n')}
+
+Категории (формат: номер | вид | название):
+${categories.map((c, i) => `${i + 1} | ${c.kind === 'income' ? 'доход' : 'расход'} | ${c.name}`).join('\n')}
 
 Ответь ТОЛЬКО JSON без пояснений и без markdown, строго в таком виде:
-{"operations":[{"date":"ГГГГ-ММ-ДД","amount":123.45,"direction":"expense или income","description":"кратко: что купили или откуда деньги","category_id":"id из списка или null","account_id":"id из списка или null"}]}
+{"operations":[{"date":"ГГГГ-ММ-ДД","amount":123.45,"direction":"expense или income","description":"кратко: что купили или откуда деньги","category":номер категории или null,"bank_said":"банк, как его назвали в тексте, или null","card_said":"кредитная, дебетовая, наличные или null — как сказано в тексте","account":номер счёта или null}]}
 Сумму пиши положительным числом («полторы тысячи» — 1500, «392 рубля 50 копеек» — 392.5). Покупки и оплаты — expense, зарплата, возвраты и поступления — income.
-Счёт выбирай по банку и виду карты из текста («дебетовая тинькофф» — дебетовая карта Т-Банка, «налом» — наличные); если счёт не назван — null.
+Счёт выбирай строго по банку и виду карты из текста: «кредитка тинькофф» — счёт с ТБанк и КК, «дебетовая озон» — счёт с ОЗОН и ДК, «налом» — наличные. Банк в названии счёта должен совпадать с названным. Если счёт не назван — null.
 
 Текст: «${text}»`;
-  return parseAnswer(await complete([{ role: 'user', content }], 0.1));
+  const answer = await complete([{ role: 'user', content }], 0.1);
+  const result = parseAnswer(answer);
+  // parseAnswer не знает про номера — достаём их из того же ответа.
+  const cleaned = answer.replace(/```(?:json)?/gi, '').trim();
+  const raw = JSON.parse(cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1));
+  const ops = (Array.isArray(raw.operations) ? raw.operations : []).filter((o: Record<string, unknown>) => parseAmount(o.amount) > 0);
+  // Если GigaChat не выписал банк или вид карты, а операция одна, ищем их прямо в тексте.
+  const single = ops.length === 1;
+  result.operations.forEach((op: Record<string, unknown>, i: number) => {
+    const o = ops[i] ?? {};
+    const cat = categories[Number(o.category) - 1];
+    op.category_id = cat && cat.kind === op.direction ? cat.id : null;
+    const said = (v: unknown) => (typeof v === 'string' && v.trim() && v !== 'null' ? v : single ? text : '');
+    const bankSaid = said(o.bank_said), kindSaid = said(o.card_said);
+    op.account_id = resolveAccount(accounts, accounts[Number(o.account) - 1], bankSaid, kindSaid);
+  });
+  return result;
 }
 
 // ---------- Помощник: вопросы о бюджете ----------
