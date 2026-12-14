@@ -1,7 +1,7 @@
 // Состояние приложения и действия над ним. Экраны читают state и вызывают эти функции.
 import { reactive } from 'vue';
-import { api, isDemo } from './api.js?v=2611011509';
-import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2611011509';
+import { api, isDemo } from './api.js?v=2612141700';
+import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2612141700';
 
 export const state = reactive({
   isDemo,

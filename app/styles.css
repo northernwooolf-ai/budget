@@ -1110,3 +1110,29 @@ html.modal-open { overflow: hidden; }
 .advice-tx-date { flex: none; width: 4.2em; color: var(--muted); }
 .advice-tx-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .advice-tx-total { justify-content: space-between; margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--text-2); }
+
+/* ---------- Операции: заголовок с месяцем прилипает к верху, плашка-фильтр — под ним ---------- */
+.sticky-head {
+  position: sticky; top: 0; z-index: 6; background: var(--bg);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 14px); padding-bottom: 6px;
+  /* Закрываем и поля страницы по бокам, чтобы список не просвечивал рядом с заголовком. */
+  box-shadow: -32px 0 0 var(--bg), 32px 0 0 var(--bg);
+}
+.sticky-head ~ .sticky-plate { top: calc(var(--ops-head-h, 0px) + 6px); }
+
+/* ---------- Операции: фильтр по карте справа от переключателя вида ---------- */
+.view-bar-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.card-filter-btn {
+  display: inline-grid; place-items: center; min-width: 40px; height: 34px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-2); cursor: pointer;
+}
+.card-filter-btn.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+.card-filter-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.card-filter-all { display: inline-grid; place-items: center; width: 34px; color: var(--muted); }
+.card-filter-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--text); font: inherit; font-size: .82rem; cursor: pointer;
+}
+.card-filter-chip svg { color: var(--muted); }
+.card-filter-backdrop { display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .45); }
+.card-filter-menu { position: static; width: min(420px, 100%); max-height: 80vh; overflow-y: auto; }

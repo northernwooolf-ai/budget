@@ -1,14 +1,14 @@
 // Кэшбэки: раз в месяц выбираете по картам («Супермаркеты 7%»), привязываете к своим категориям,
 // а приложение подсказывает, какой картой что выгоднее покупать.
 import { ref, computed, watch, nextTick } from 'vue';
-import { api } from '../api.js?v=2611011509';
-import { state, saveCashbackMonth, currentMonthIso, toast } from '../store.js?v=2611011509';
-import { monthLabel, isoDate, addMonths, parseIso, parseAmount, bySort } from '../utils.js?v=2611011509';
-import { categoryTree, groupLabel, categoryLabel } from '../categories.js?v=2611011509';
-import { Icon, Modal } from '../components.js?v=2611011509';
-import { toggleIn } from '../ui-state.js?v=2611011509';
-import { CardChip, AccountSelect } from '../cards.js?v=2611011509';
-import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2611011509';
+import { api } from '../api.js?v=2612141700';
+import { state, saveCashbackMonth, currentMonthIso, toast } from '../store.js?v=2612141700';
+import { monthLabel, isoDate, addMonths, parseIso, parseAmount, bySort } from '../utils.js?v=2612141700';
+import { categoryTree, groupLabel, categoryLabel } from '../categories.js?v=2612141700';
+import { Icon, Modal } from '../components.js?v=2612141700';
+import { toggleIn } from '../ui-state.js?v=2612141700';
+import { CardChip, AccountSelect } from '../cards.js?v=2612141700';
+import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612141700';
 
 // Карты, по которым бывает кэшбэк: наличные и вклады не нужны.
 const cardAccounts = () => state.accounts
@@ -510,10 +510,11 @@ export const CashbackCard = {
   setup() {
     const editing = ref(false);
     const paying = ref(null);
+    // На главной строки идут по алфавиту, чтобы нужную категорию было легко найти глазами.
     const groups = computed(() => groupByLabel(state.cashbacks.filter((c) => {
       const account = state.accounts.find((a) => a.id === c.account_id);
       return account && !account.archived;
-    })));
+    })).sort((a, b) => a.label.localeCompare(b.label, 'ru', { sensitivity: 'base', numeric: true })));
     const IN_MONTH = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
     const accountOf = (id) => state.accounts.find((a) => a.id === id);
     return { editing, paying, groups, accountName, accountOf, formatPercent, inMonth: IN_MONTH[new Date().getMonth()] };

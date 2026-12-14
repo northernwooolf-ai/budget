@@ -1,11 +1,11 @@
-import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
-import { state, isAdmin, canEditTx, saveTransaction, deleteTransaction, toast } from '../store.js?v=2611011509';
-import { money, rub, dayLabel, today, parseAmount, amountToInput, localGet, localSet, bySort } from '../utils.js?v=2611011509';
-import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2611011509';
-import { CategoryPicker } from './category-picker.js?v=2611011509';
-import { Icon, Modal, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2611011509';
-import { cashbackHint } from './cashback.js?v=2611011509';
-import { CardChip, AccountSelect } from '../cards.js?v=2611011509';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { state, isAdmin, canEditTx, saveTransaction, deleteTransaction, toast } from '../store.js?v=2612141700';
+import { money, rub, dayLabel, today, parseAmount, amountToInput, localGet, localSet, bySort } from '../utils.js?v=2612141700';
+import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612141700';
+import { CategoryPicker } from './category-picker.js?v=2612141700';
+import { Icon, Modal, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612141700';
+import { cashbackHint } from './cashback.js?v=2612141700';
+import { CardChip, AccountSelect } from '../cards.js?v=2612141700';
 
 // Справочники для быстрого поиска по id — общие для списка и редактора.
 export function useLookups() {
@@ -66,13 +66,80 @@ export const TxDeleteConfirm = {
     </modal>`,
 };
 
+// Фильтр по одной карте: остаётся выбранным, пока не снимут, в том числе при смене месяца и вкладки.
+const cardFilter = ref(null);
+
+// Кнопка с картой справа от переключателя вида: открывает список карт, выбранная карта видна на кнопке.
+const CardFilter = {
+  components: { Icon, CardChip },
+  setup() {
+    const open = ref(false);
+    const groups = computed(() => ACCOUNT_TYPES
+      .map((g) => ({ ...g, items: state.accounts.filter((a) => typeOf(a).id === g.id && (!a.archived || a.id === cardFilter.value)).sort(bySort) }))
+      .filter((g) => g.items.length));
+    const current = computed(() => state.accounts.find((a) => a.id === cardFilter.value) ?? null);
+    function choose(id) {
+      cardFilter.value = id;
+      open.value = false;
+    }
+    // Esc закрывает только список.
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); open.value = false; } };
+    watch(open, (on) => window[on ? 'addEventListener' : 'removeEventListener']('keydown', onKey, true));
+    onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
+    return { open, groups, current, cardFilter, choose };
+  },
+  template: `
+    <button type="button" :class="['card-filter-btn', { on: current }]" aria-haspopup="listbox" :aria-expanded="open"
+      :aria-label="current ? 'Карта: ' + current.name + '. Сменить' : 'Показать операции одной карты'"
+      :title="current ? current.name : 'Фильтр по карте'" @click="open = true">
+      <card-chip v-if="current" :account="current" size="sm"/>
+      <icon v-else name="card" :size="20"/>
+    </button>
+    <teleport to="body">
+      <div v-if="open" class="acc-select-backdrop card-filter-backdrop" @click.self="open = false">
+        <div class="acc-select-menu card-filter-menu" role="listbox" aria-label="Операции по карте">
+          <button type="button" role="option" :aria-selected="!cardFilter"
+            :class="['acc-select-opt', { selected: !cardFilter }]" @click="choose(null)">
+            <span class="card-filter-all" aria-hidden="true"><icon name="card" :size="18"/></span><span class="acc-select-name">Все карты</span>
+          </button>
+          <template v-for="g in groups" :key="g.id">
+            <div class="acc-select-group">{{ g.label }}</div>
+            <button v-for="a in g.items" :key="a.id" type="button" role="option" :aria-selected="a.id === cardFilter"
+              :class="['acc-select-opt', { selected: a.id === cardFilter }]" @click="choose(a.id)">
+              <card-chip :account="a" size="sm"/><span class="acc-select-name">{{ a.name }}</span>
+            </button>
+          </template>
+        </div>
+      </div>
+    </teleport>`,
+};
+
 export const OperationsView = {
-  components: { Icon, MonthSwitcher, CardChip },
+  components: { Icon, MonthSwitcher, CardChip, CardFilter },
   directives: { longPress: vLongPress, swipeLeft: vSwipeLeft },
   emits: ['edit', 'copy'],
   setup() {
     const { categoryById, accountById } = useLookups();
-    const list = computed(() => state.transactions);
+    // Если выбрана карта — только её расходы, доходы и переводы (с неё и на неё); итоги месяца тоже по ней.
+    const list = computed(() => {
+      const id = cardFilter.value;
+      return id ? state.transactions.filter((t) => t.account_id === id || t.to_account_id === id) : state.transactions;
+    });
+    // Карту удалили — фильтр снимаем, иначе список был бы пустым без видимой причины.
+    watch(() => state.accounts, (accs) => {
+      if (cardFilter.value && !accs.some((a) => a.id === cardFilter.value)) cardFilter.value = null;
+    });
+    const filterCard = computed(() => accountById.value[cardFilter.value] ?? null);
+
+    // Заголовок с месяцем прилипает к верху, плашка «расходы / переводы / доходы» — сразу под ним.
+    const head = ref(null);
+    const headH = ref(0);
+    let ro = null;
+    onMounted(() => {
+      ro = new ResizeObserver(() => { headH.value = head.value?.offsetHeight ?? 0; });
+      if (head.value) ro.observe(head.value);
+    });
+    onBeforeUnmount(() => ro?.disconnect());
 
     const totals = computed(() => {
       let income = 0, expense = 0;
@@ -119,11 +186,11 @@ export const OperationsView = {
       { id: 'income', label: 'доходы', table: 'доходы →', cls: 'income' },
     ];
 
-    return { state, totals, groups, view, listView, kindFilter, toggleKind, KINDS, money, rub, dayLabel, swipeDelete };
+    return { state, totals, groups, view, listView, kindFilter, toggleKind, KINDS, money, rub, dayLabel, swipeDelete, head, headH, cardFilter, filterCard };
   },
   template: `
-    <section class="page">
-      <header class="page-head">
+    <section class="page" :style="{ '--ops-head-h': headH + 'px' }">
+      <header ref="head" class="page-head sticky-head">
         <h1 class="page-title">Операции</h1>
         <month-switcher/>
       </header>
@@ -135,12 +202,18 @@ export const OperationsView = {
         <div class="stat"><span class="stat-label">Доходы</span><span class="stat-value income">{{ rub(totals.income) }}</span></div>
       </div>
 
-      <!-- Переключатель по центру и не двигается. -->
+      <!-- Переключатель по центру и не двигается; справа от него — фильтр по карте. -->
       <div class="view-bar">
-        <div class="segmented mini" role="radiogroup" aria-label="Вид списка">
-          <button :class="{ active: listView === 'table' }" @click="listView = 'table'">Оригинальный</button>
-          <button :class="{ active: listView === 'list' }" @click="listView = 'list'">Обычный</button>
+        <div class="view-bar-row">
+          <div class="segmented mini" role="radiogroup" aria-label="Вид списка">
+            <button :class="{ active: listView === 'table' }" @click="listView = 'table'">Оригинальный</button>
+            <button :class="{ active: listView === 'list' }" @click="listView = 'list'">Обычный</button>
+          </div>
+          <card-filter/>
         </div>
+        <button v-if="filterCard" type="button" class="card-filter-chip" @click="cardFilter = null">
+          Только «{{ filterCard.name }}» <icon name="close" :size="14"/>
+        </button>
       </div>
       <!-- Плашка-фильтр прилипает к верху экрана при прокрутке; в виде «Оригинальный» подписи стоят над своими колонками, в обычном — по центру. -->
       <div :class="['plate', 'sticky-plate', 'view-legend', { filtered: kindFilter, 'legend-center': listView !== 'table' }]" role="group" aria-label="Показать только">
@@ -152,7 +225,7 @@ export const OperationsView = {
 
       <p v-if="state.txLoading && !groups.length" class="empty">Загрузка…</p>
       <p v-else-if="!groups.length && state.offline" class="empty">Без интернета видны только месяцы, которые вы уже открывали.</p>
-      <p v-else-if="!groups.length && kindFilter" class="empty">В этом месяце таких операций нет.</p>
+      <p v-else-if="!groups.length && (kindFilter || cardFilter)" class="empty">В этом месяце таких операций нет.</p>
       <div v-else-if="!groups.length" class="empty">
         <p>В этом месяце операций пока нет.</p>
         <button class="btn primary" @click="$emit('edit', null)"><icon name="plus"/> Добавить первую</button>

@@ -1,8 +1,8 @@
 import { ref, reactive } from 'vue';
-import { api } from '../api.js?v=2611011509';
-import { state, setupHousehold, signOut } from '../store.js?v=2611011509';
-import { Icon } from '../components.js?v=2611011509';
-import { localGet, localSet } from '../utils.js?v=2611011509';
+import { api } from '../api.js?v=2612141700';
+import { state, setupHousehold, signOut } from '../store.js?v=2612141700';
+import { Icon } from '../components.js?v=2612141700';
+import { localGet, localSet } from '../utils.js?v=2612141700';
 
 const EMAIL_KEY = 'last-email';
 
