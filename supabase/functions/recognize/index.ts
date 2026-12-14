@@ -20,6 +20,8 @@ const CA_URLS = [
   'https://gu-st.ru/content/lending/russian_trusted_sub_ca_pem.crt',
 ];
 const MODEL = Deno.env.get('GIGACHAT_MODEL') ?? 'GigaChat-2-Max';
+// Физлицам — GIGACHAT_API_PERS, ИП и юрлицам — GIGACHAT_API_B2B или GIGACHAT_API_CORP.
+const SCOPE = Deno.env.get('GIGACHAT_SCOPE')?.trim() || 'GIGACHAT_API_PERS';
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const CORS = {
@@ -53,7 +55,8 @@ async function client(): Promise<Deno.HttpClient> {
 let token: { value: string; expiresAt: number } | null = null;
 async function accessToken(): Promise<string> {
   if (token && token.expiresAt - Date.now() > 60_000) return token.value;
-  const key = Deno.env.get('GIGACHAT_AUTH_KEY');
+  // В секрет часто попадают лишние пробелы, перенос строки или слово «Basic» — убираем их.
+  const key = (Deno.env.get('GIGACHAT_AUTH_KEY') ?? '').trim().replace(/^Basic\s+/i, '').replace(/\s+/g, '');
   if (!key) throw new UserError('В секретах Supabase не задан GIGACHAT_AUTH_KEY');
   const res = await fetch(OAUTH_URL, {
     method: 'POST',
@@ -64,9 +67,14 @@ async function accessToken(): Promise<string> {
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
     },
-    body: 'scope=GIGACHAT_API_PERS',
+    body: `scope=${SCOPE}`,
   });
-  if (res.status === 401 || res.status === 400) throw new UserError('Ключ GigaChat не подошёл. Проверьте GIGACHAT_AUTH_KEY');
+  if (res.status === 401 || res.status === 400) {
+    // Показываем, что именно ответил GigaChat: по этому тексту видно, ключ неверный, отозван или не тот scope.
+    const reason = (await res.text()).slice(0, 200);
+    console.error('GigaChat OAuth', res.status, reason);
+    throw new UserError(`Ключ GigaChat не подошёл (код ${res.status}, scope ${SCOPE}): ${reason}. Проверьте GIGACHAT_AUTH_KEY`);
+  }
   if (!res.ok) throw new UserError(`GigaChat не выдал доступ (код ${res.status})`);
   const data = await res.json();
   token = { value: data.access_token, expiresAt: Number(data.expires_at) };
