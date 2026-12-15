@@ -1,11 +1,11 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
-import { state, isAdmin, canEditTx, canDeleteTx, saveTransaction, deleteTransaction, toast } from '../store.js?v=2612141930';
-import { money, rub, dayLabel, today, parseAmount, amountToInput, localGet, localSet, bySort } from '../utils.js?v=2612141930';
-import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612141930';
-import { CategoryPicker } from './category-picker.js?v=2612141930';
-import { Icon, Modal, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612141930';
-import { cashbackHint } from './cashback.js?v=2612141930';
-import { CardChip, AccountSelect } from '../cards.js?v=2612141930';
+import { state, isAdmin, canEditTx, canDeleteTx, saveTransaction, deleteTransaction, toast } from '../store.js?v=2612150540';
+import { money, rub, dayLabel, today, parseAmount, amountToInput, localGet, localSet, bySort } from '../utils.js?v=2612150540';
+import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612150540';
+import { CategoryPicker } from './category-picker.js?v=2612150540';
+import { Icon, Modal, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612150540';
+import { cashbackHint } from './cashback.js?v=2612150540';
+import { CardChip, AccountSelect } from '../cards.js?v=2612150540';
 
 // Справочники для быстрого поиска по id — общие для списка и редактора.
 export function useLookups() {
