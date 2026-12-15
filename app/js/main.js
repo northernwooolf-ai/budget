@@ -1,18 +1,18 @@
 import { createApp, ref, computed, onMounted, onBeforeUnmount } from 'vue';
-import { state, init, undoLast } from './store.js?v=2612141930';
-import { localGet, localSet } from './utils.js?v=2612141930';
-import { Icon } from './components.js?v=2612141930';
-import { appearance } from './appearance.js?v=2612141930';
-import { lock } from './lock.js?v=2612141930';
-import { LockScreen } from './views/lock-screen.js?v=2612141930';
-import { AuthView, OnboardingView } from './views/auth.js?v=2612141930';
-import { OperationsView, TxEditor, TxDeleteConfirm, deletingTx, copyOfTx } from './views/operations.js?v=2612141930';
-import { HomeView } from './views/home.js?v=2612141930';
-import { ReportsView } from './views/reports.js?v=2612141930';
-import { SettingsView } from './views/settings.js?v=2612141930';
-import { ImportView } from './views/import.js?v=2612141930';
-import { AssistantChat } from './views/assistant.js?v=2612141930';
-import { simpleView } from './ui-state.js?v=2612141930';
+import { state, init, undoLast, loadProfile, signOut, toast } from './store.js?v=2612150440';
+import { localGet, localSet } from './utils.js?v=2612150440';
+import { Icon } from './components.js?v=2612150440';
+import { appearance } from './appearance.js?v=2612150440';
+import { lock } from './lock.js?v=2612150440';
+import { LockScreen } from './views/lock-screen.js?v=2612150440';
+import { AuthView, OnboardingView } from './views/auth.js?v=2612150440';
+import { OperationsView, TxEditor, TxDeleteConfirm, deletingTx, copyOfTx } from './views/operations.js?v=2612150440';
+import { HomeView } from './views/home.js?v=2612150440';
+import { ReportsView } from './views/reports.js?v=2612150440';
+import { SettingsView } from './views/settings.js?v=2612150440';
+import { ImportView } from './views/import.js?v=2612150440';
+import { AssistantChat } from './views/assistant.js?v=2612150440';
+import { simpleView } from './ui-state.js?v=2612150440';
 
 const TABS = [
   { id: 'home', label: 'Главная', icon: 'home' },
@@ -57,7 +57,9 @@ const App = {
 
     const undoTitle = computed(() => (state.undoStack.length ? `Отменить ${state.undoStack.at(-1).text}` : ''));
 
-    return { state, appearance, lock, TABS, tab, editor, setTab, openEditor, openCopy, fabHidden, fabOpen, fabPick, importing, savedAtLabel, simpleView, deletingTx, undoLast, undoTitle };
+    const retryProfile = () => loadProfile().catch((e) => toast(e.message, 'error'));
+
+    return { state, retryProfile, signOut, appearance, lock, TABS, tab, editor, setTab, openEditor, openCopy, fabHidden, fabOpen, fabPick, importing, savedAtLabel, simpleView, deletingTx, undoLast, undoTitle };
   },
   template: `
     <div v-if="appearance.bg" class="app-bg" :style="{ backgroundImage: 'url(' + appearance.bg + ')' }" aria-hidden="true"></div>
@@ -68,6 +70,15 @@ const App = {
     <div v-if="!state.ready" class="center-page"><p class="muted">Загрузка…</p></div>
     <auth-view v-else-if="!state.session"/>
     <lock-screen v-else-if="lock.locked"/>
+    <div v-else-if="!state.me && state.profileLoading" class="center-page"><p class="muted">Загрузка…</p></div>
+    <div v-else-if="!state.me && state.profileError" class="center-page">
+      <div class="card auth-card">
+        <h1>Не удалось открыть бюджет</h1>
+        <p class="form-error" role="alert">{{ state.profileError }}</p>
+        <button class="btn primary wide" @click="retryProfile">Повторить</button>
+        <button class="btn ghost wide" @click="signOut">Выйти из аккаунта</button>
+      </div>
+    </div>
     <onboarding-view v-else-if="!state.me"/>
     <div v-else :class="['shell', { simple: simpleView }]">
       <nav v-if="!simpleView" class="nav" aria-label="Разделы">

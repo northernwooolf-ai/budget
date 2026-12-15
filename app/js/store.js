@@ -1,13 +1,15 @@
 // Состояние приложения и действия над ним. Экраны читают state и вызывают эти функции.
 import { reactive } from 'vue';
-import { api, isDemo } from './api.js?v=2612141930';
-import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2612141930';
+import { api, isDemo } from './api.js?v=2612150440';
+import { monthStart, addMonths, isoDate, parseIso, money } from './utils.js?v=2612150440';
 
 export const state = reactive({
   isDemo,
   ready: false,
   session: null,
   me: null,          // запись members текущего пользователя
+  profileLoading: false, // вошли, но ещё не знаем, есть ли у нас бюджет — не показываем экран создания
+  profileError: '',  // не удалось узнать, есть ли у нас бюджет
   household: null,
   members: [],
   accounts: [],
@@ -150,19 +152,35 @@ export async function init() {
   }
 }
 
+let profileRequest = 0;
 export async function loadProfile() {
+  const req = ++profileRequest;
   unsubscribe?.();
   unsubscribe = null;
+  state.profileError = '';
   if (!state.session) {
     Object.assign(state, {
       me: null, household: null, members: [], accounts: [], categoryGroups: [], categories: [], cashbacks: [],
-      transactions: [], limitTx: [], balances: {}, undoStack: [],
+      transactions: [], limitTx: [], balances: {}, undoStack: [], profileLoading: false,
     });
     return;
   }
-  const me = await api.getMe(state.session.user.id);
+  // Пока база не ответила, есть ли у нас бюджет, показываем «Загрузка…», а не экран создания бюджета.
+  state.profileLoading = true;
+  let me;
+  try {
+    me = await api.getMe(state.session.user.id);
+  } catch (e) {
+    if (req === profileRequest) {
+      state.profileLoading = false;
+      if (!state.me) state.profileError = e.message;
+    }
+    throw e;
+  }
+  if (req !== profileRequest) return; // пока ждали, сменился аккаунт — этот ответ устарел
   state.me = me;
   state.household = me?.household ?? null;
+  state.profileLoading = false;
   if (!me) return;
   state.undoStack = readUndo(me.user_id);
   await loadAll();
@@ -385,8 +403,13 @@ export const updateHouseholdName = (name) =>
   act(() => api.updateHousehold(state.household.id, { name }), 'Название сохранено');
 
 export async function setupHousehold(mode, { name, code, displayName }) {
-  if (mode === 'create') await api.createHousehold(name, displayName);
-  else await api.joinHousehold(code, displayName);
+  try {
+    if (mode === 'create') await api.createHousehold(name, displayName);
+    else await api.joinHousehold(code, displayName);
+  } catch (e) {
+    // Уже состоим в бюджете — не ошибка: просто открыть его.
+    if (!(await api.getMe(state.session.user.id).catch(() => null))) throw e;
+  }
   await loadProfile();
 }
 
