@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { appearance, SCHEMES, ACCENTS, setBackground, clearBackground, resetAppearance } from '../appearance.js?v=2612141930';
+import { appearance, SCHEMES, ACCENTS, PRESETS, isPreset, applyPreset, setBackground, clearBackground, resetAppearance } from '../appearance.js?v=2612141930';
 import { toast } from '../store.js?v=2612141930';
 import { accordion } from '../ui-state.js?v=2612141930';
 
@@ -13,12 +13,28 @@ export const AppearanceSettings = {
       try { await setBackground(file); } catch (err) { toast(err.message, 'error'); }
     }
     const THEMES = [['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']];
-    return { accordion, appearance, SCHEMES, ACCENTS, THEMES, fileInput, onFile, clearBackground, resetAppearance };
+    return { accordion, appearance, SCHEMES, ACCENTS, PRESETS, isPreset, applyPreset, THEMES, fileInput, onFile, clearBackground, resetAppearance };
   },
   template: `
     <div class="card pad stack">
       <h2>Оформление</h2>
       <p class="hint">Настраивается отдельно на каждом устройстве.</p>
+
+      <div>
+        <div class="field-label">Готовые темы</div>
+        <div class="preset-grid" role="radiogroup" aria-label="Готовые темы">
+          <button v-for="p in PRESETS" :key="p.id" type="button" role="radio" :aria-checked="isPreset(p)"
+            :class="['preset-opt', { selected: isPreset(p) }]" @click="applyPreset(p)">
+            <span class="preset-preview" :style="{ background: p.preview[0] }" aria-hidden="true">
+              <i class="pp-card" :style="{ background: p.preview[1] }"></i>
+              <i class="pp-line" :style="{ background: p.preview[2] }"></i>
+              <i class="pp-btn" :style="{ background: p.preview[3] }"></i>
+            </span>
+            {{ p.label }}
+          </button>
+        </div>
+        <small class="hint">Ниже можно донастроить тему, схему и цвет по отдельности.</small>
+      </div>
 
       <div>
         <div class="field-label">Тема</div>
