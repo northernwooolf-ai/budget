@@ -1,15 +1,15 @@
 // Главная: сводка, счета по группам, выписка по счёту и редактор счёта.
 import { ref, reactive, computed, watch } from 'vue';
-import { api } from '../api.js?v=2612141930';
-import { state, isAdmin, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast, shiftMonth, currentMonthIso } from '../store.js?v=2612141930';
-import { limitStatus } from '../categories.js?v=2612141930';
-import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612141930';
-import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso, isoDate } from '../utils.js?v=2612141930';
-import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612141930';
-import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612141930';
-import { useLookups, swipeDelete } from './operations.js?v=2612141930';
-import { CashbackCard } from './cashback.js?v=2612141930';
-import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612141930';
+import { api } from '../api.js?v=2612151440';
+import { state, isAdmin, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast, shiftMonth, currentMonthIso } from '../store.js?v=2612151440';
+import { limitStatus } from '../categories.js?v=2612151440';
+import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612151440';
+import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso, isoDate } from '../utils.js?v=2612151440';
+import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612151440';
+import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612151440';
+import { useLookups, swipeDelete } from './operations.js?v=2612151440';
+import { CashbackCard } from './cashback.js?v=2612151440';
+import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612151440';
 
 const balanceOf = (a) => state.balances[a.id] ?? Number(a.initial_balance);
 
