@@ -1,14 +1,14 @@
 // Кэшбэки: раз в месяц выбираете по картам («Супермаркеты 7%»), привязываете к своим категориям,
 // а приложение подсказывает, какой картой что выгоднее покупать.
 import { ref, computed, watch, nextTick } from 'vue';
-import { api } from '../api.js?v=2612141930';
-import { state, saveCashbackMonth, currentMonthIso, toast } from '../store.js?v=2612141930';
-import { monthLabel, isoDate, addMonths, parseIso, parseAmount, bySort } from '../utils.js?v=2612141930';
-import { categoryTree, groupLabel, categoryLabel } from '../categories.js?v=2612141930';
-import { Icon, Modal } from '../components.js?v=2612141930';
-import { toggleIn } from '../ui-state.js?v=2612141930';
-import { CardChip, AccountSelect } from '../cards.js?v=2612141930';
-import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612141930';
+import { api } from '../api.js?v=2612151440';
+import { state, saveCashbackMonth, currentMonthIso, toast } from '../store.js?v=2612151440';
+import { monthLabel, isoDate, addMonths, parseIso, parseAmount, bySort, localGet, localSet } from '../utils.js?v=2612151440';
+import { categoryTree, groupLabel, categoryLabel } from '../categories.js?v=2612151440';
+import { Icon, Modal } from '../components.js?v=2612151440';
+import { toggleIn } from '../ui-state.js?v=2612151440';
+import { CardChip, AccountSelect, cardLook } from '../cards.js?v=2612151440';
+import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612151440';
 
 // Карты, по которым бывает кэшбэк: наличные и вклады не нужны.
 const cardAccounts = () => state.accounts
@@ -142,9 +142,10 @@ const CashbackRow = {
 
 const CashbackEditor = {
   components: { Modal, Icon, CardChip, AccountSelect, CategoryChecklist, CashbackRow },
+  props: { initialMonth: String }, // 'ГГГГ-ММ-01'; по умолчанию текущий месяц
   emits: ['close'],
   setup(props, { emit }) {
-    const month = ref(parseIso(currentMonthIso()));
+    const month = ref(parseIso(props.initialMonth ?? currentMonthIso()));
     const rows = ref([]);
     const removed = ref([]);
     const loading = ref(true);
@@ -504,20 +505,97 @@ const PaySheet = {
     </modal>`,
 };
 
-// Карточка на главной: какой картой что покупать в этом месяце.
+// Плитка карты для вида «по картам»: сама карта в цветах банка, на ней — её кэшбэки.
+const CashbackTile = {
+  props: { account: Object, items: Array },
+  emits: ['pay'],
+  setup(props) {
+    const look = computed(() => cardLook(props.account));
+    const bg = computed(() => (look.value.image
+      ? { backgroundImage: `url(${look.value.image})`, color: look.value.light ? '#111' : '#fff' }
+      : { background: look.value.bg, color: look.value.fg }));
+    return { look, bg, formatPercent };
+  },
+  template: `
+    <div :class="['cb-tile', look.light ? 'on-light' : 'on-dark']" :style="bg">
+      <div class="cb-tile-head">
+        <span v-if="look.badge" class="cb-tile-badge" :style="{ background: look.badge }">{{ look.brand }}</span>
+        <span v-else-if="look.brand" class="cb-tile-brand">{{ look.brand }}</span>
+        <span class="cb-tile-name">{{ account.name }}</span>
+      </div>
+      <ul class="cb-tile-list">
+        <li v-for="c in items" :key="c.id">
+          <button type="button" class="cb-tile-line" :aria-label="c.label + ', кэшбэк ' + formatPercent(c.percent)" @click="$emit('pay', c)">
+            <b>{{ formatPercent(c.percent) }}</b><span>{{ c.label }}</span>
+          </button>
+        </li>
+      </ul>
+      <div class="cb-tile-foot">
+        <span v-if="account.card_last4">•• {{ account.card_last4 }}</span>
+        <span class="spacer"></span>
+        <span class="cb-tile-mir">МИР</span>
+      </div>
+    </div>`,
+};
+
+const IN_MONTH = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+const VIEW_KEY = 'cashback-view';
+
+// Карточка на главной: какой картой что покупать в выбранном месяце (по умолчанию — в текущем).
+// Два вида: по категориям (строка категории, рядом карты) и по картам (плитки карт с их кэшбэками).
 export const CashbackCard = {
-  components: { Icon, CashbackEditor, PaySheet, CardChip },
-  setup() {
+  components: { Icon, CashbackEditor, PaySheet, CardChip, CashbackTile },
+  props: { month: Date },
+  setup(props) {
     const editing = ref(false);
     const paying = ref(null);
-    // На главной строки идут по алфавиту, чтобы нужную категорию было легко найти глазами.
-    const groups = computed(() => groupByLabel(state.cashbacks.filter((c) => {
-      const account = state.accounts.find((a) => a.id === c.account_id);
-      return account && !account.archived;
-    })).sort((a, b) => a.label.localeCompare(b.label, 'ru', { sensitivity: 'base', numeric: true })));
-    const IN_MONTH = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+    const view = ref(localGet(VIEW_KEY) === 'cards' ? 'cards' : 'labels');
+    watch(view, (v) => localSet(VIEW_KEY, v));
+
+    // Кэшбэки текущего месяца уже загружены вместе с бюджетом, другие месяцы подгружаем.
+    const monthIso = computed(() => (props.month ? isoDate(props.month) : currentMonthIso()));
+    const isCurrent = computed(() => monthIso.value === currentMonthIso());
+    const other = ref(null); // кэшбэки другого месяца; null — загружаются
+    let request = 0, loadedIso = null;
+    async function loadOther() {
+      if (isCurrent.value) return;
+      const req = ++request;
+      if (loadedIso !== monthIso.value) other.value = null; // при перечитывании того же месяца старое не прячем
+      loadedIso = monthIso.value;
+      try {
+        const rows = await api.listCashbacks(monthIso.value);
+        if (req === request) other.value = rows;
+      } catch {
+        if (req === request) other.value = [];
+      }
+    }
+    // state.cashbacks меняется и после сохранения в окне кэшбэков — тогда перечитываем и другой месяц.
+    watch([monthIso, () => state.cashbacks], loadOther, { immediate: true });
+    const source = computed(() => (isCurrent.value ? state.cashbacks : other.value ?? []));
+    const loading = computed(() => !isCurrent.value && other.value === null);
+
     const accountOf = (id) => state.accounts.find((a) => a.id === id);
-    return { editing, paying, groups, accountName, accountOf, formatPercent, inMonth: IN_MONTH[new Date().getMonth()] };
+    const visible = computed(() => source.value.filter((c) => {
+      const account = accountOf(c.account_id);
+      return account && !account.archived;
+    }));
+    // На главной строки идут по алфавиту, чтобы нужную категорию было легко найти глазами.
+    const groups = computed(() => groupByLabel(visible.value)
+      .sort((a, b) => a.label.localeCompare(b.label, 'ru', { sensitivity: 'base', numeric: true })));
+    // По картам: в порядке карт на главной, на карте — от большего процента к меньшему.
+    const tiles = computed(() => {
+      const order = ACCOUNT_TYPES.flatMap((t) => state.accounts.filter((a) => typeOf(a).id === t.id).sort(bySort));
+      return order.map((account) => ({
+        account,
+        items: visible.value.filter((c) => c.account_id === account.id)
+          .sort((a, b) => Number(b.percent) - Number(a.percent) || a.label.localeCompare(b.label, 'ru')),
+      })).filter((t) => t.items.length);
+    });
+    const inMonth = computed(() => {
+      const d = parseIso(monthIso.value);
+      return IN_MONTH[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : '');
+    });
+    return { editing, paying, view, groups, tiles, loading, isCurrent, monthIso, accountName, accountOf, formatPercent, inMonth };
   },
   template: `
     <div class="card pad cashback-card">
@@ -525,19 +603,31 @@ export const CashbackCard = {
         <h2>💳 Кэшбэк в {{ inMonth }}</h2>
         <button class="btn small" @click="editing = true">{{ groups.length ? 'Изменить' : 'Выбрать' }}</button>
       </div>
-      <p v-if="!groups.length" class="hint">Отметьте, какие кэшбэки вы выбрали в банках в этом месяце, — здесь будет видно, какой картой что выгоднее покупать.</p>
-      <ul v-else class="cb-best">
-        <li v-for="g in groups" :key="g.key" class="cb-line">
-          <span class="cb-label">{{ g.label }}</span>
-          <span class="cb-cards">
-            <button v-for="c in g.items" :key="c.id" type="button" class="cb-card-btn"
-              :aria-label="accountName(c.account_id) + ', кэшбэк ' + formatPercent(c.percent)" :title="accountName(c.account_id)" @click="paying = c">
-              <card-chip :account="accountOf(c.account_id)" size="cb" :percent="formatPercent(c.percent)"/>
-            </button>
-          </span>
-        </li>
-      </ul>
-      <cashback-editor v-if="editing" @close="editing = false"/>
+      <p v-if="loading" class="hint">Загрузка…</p>
+      <p v-else-if="!groups.length" class="hint">{{ isCurrent
+        ? 'Отметьте, какие кэшбэки вы выбрали в банках в этом месяце, — здесь будет видно, какой картой что выгоднее покупать.'
+        : 'В этом месяце кэшбэки не отмечены.' }}</p>
+      <template v-else>
+        <div class="segmented mini cb-view" role="tablist" aria-label="Как показать кэшбэки">
+          <button type="button" role="tab" :aria-selected="view === 'labels'" :class="{ active: view === 'labels' }" @click="view = 'labels'">По категориям</button>
+          <button type="button" role="tab" :aria-selected="view === 'cards'" :class="{ active: view === 'cards' }" @click="view = 'cards'">По картам</button>
+        </div>
+        <ul v-if="view === 'labels'" class="cb-best">
+          <li v-for="g in groups" :key="g.key" class="cb-line">
+            <span class="cb-label">{{ g.label }}</span>
+            <span class="cb-cards">
+              <button v-for="c in g.items" :key="c.id" type="button" class="cb-card-btn"
+                :aria-label="accountName(c.account_id) + ', кэшбэк ' + formatPercent(c.percent)" :title="accountName(c.account_id)" @click="paying = c">
+                <card-chip :account="accountOf(c.account_id)" size="cb" :percent="formatPercent(c.percent)"/>
+              </button>
+            </span>
+          </li>
+        </ul>
+        <div v-else class="cb-carousel" aria-label="Кэшбэки по картам">
+          <cashback-tile v-for="t in tiles" :key="t.account.id" :account="t.account" :items="t.items" @pay="paying = $event"/>
+        </div>
+      </template>
+      <cashback-editor v-if="editing" :initial-month="monthIso" @close="editing = false"/>
       <pay-sheet v-if="paying" :cashback="paying" @close="paying = null"/>
     </div>`,
 };

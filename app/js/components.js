@@ -1,8 +1,8 @@
 // Мелкие общие элементы интерфейса.
 import { ref, watch, watchEffect, onMounted, onBeforeUnmount } from 'vue';
 import Sortable from 'sortablejs';
-import { state, shiftMonth } from './store.js?v=2612141930';
-import { monthLabel } from './utils.js?v=2612141930';
+import { state, shiftMonth } from './store.js?v=2612151440';
+import { monthLabel } from './utils.js?v=2612151440';
 
 const ICONS = {
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
@@ -235,9 +235,10 @@ export const vSortable = {
 
 const openModals = [];
 
+// panel — то же окно, но без затемнения: выезжает сбоку от другого окна (его слот aside).
 export const Modal = {
   components: { Icon },
-  props: { title: String },
+  props: { title: String, panel: Boolean, paired: Boolean },
   emits: ['close'],
   setup(props, { emit }) {
     // Окна могут открываться поверх друг друга — Esc закрывает только верхнее.
@@ -252,8 +253,8 @@ export const Modal = {
     });
   },
   template: `
-    <div class="modal-backdrop" @mousedown.self="$emit('close')">
-      <div class="modal" role="dialog" aria-modal="true" :aria-label="title">
+    <div :class="panel ? 'panel-slot' : ['modal-backdrop', { paired }]" @mousedown.self="!panel && $emit('close')">
+      <div :class="['modal', { 'side-panel': panel }]" :role="panel ? 'region' : 'dialog'" :aria-modal="panel ? null : 'true'" :aria-label="title">
         <header class="modal-head">
           <h2>{{ title }}</h2>
           <button class="icon-btn" @click="$emit('close')" aria-label="Закрыть"><icon name="close"/></button>
@@ -261,6 +262,7 @@ export const Modal = {
         <div class="modal-body"><slot/></div>
         <footer v-if="$slots.footer" class="modal-foot"><slot name="footer"/></footer>
       </div>
+      <slot name="aside"/>
     </div>`,
 };
 

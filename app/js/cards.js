@@ -1,7 +1,7 @@
 // Мини-карточки счетов: в цветах банка (определяется по названию счёта) или своя картинка.
 import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue';
-import { Icon } from './components.js?v=2612141930';
-import { searchByName } from './utils.js?v=2612141930';
+import { Icon } from './components.js?v=2612151440';
+import { searchByName } from './utils.js?v=2612151440';
 
 // Названия банков, как их пишут в счетах и как их называет GigaChat на скриншотах.
 export const BANKS = {
@@ -90,6 +90,14 @@ function measureImage(url) {
     imageLight.set(url, sum / (d.length / 4) > LIGHT_FROM);
   };
   img.src = url;
+}
+
+// Внешний вид карты для своих плиток: фон, цвет надписей, подпись банка и светлая ли она.
+export function cardLook(account) {
+  const style = CARD_STYLES[account?.card_style] ?? CARD_STYLES[defaultStyle(account ?? {})];
+  const image = account?.card_image;
+  if (image) measureImage(image);
+  return { ...style, image, light: image ? !!imageLight.get(image) : gradientIsLight(style.bg) };
 }
 
 // <card-chip :account="a" size="sm|md|lg"/> — карточка для карт, значок для остальных счетов.
