@@ -329,7 +329,7 @@ export const saveStartBalances = (changes) => act(async () => {
   for (const { account, initial_balance } of changes) await api.saveAccount({ ...account, initial_balance });
 }, 'Стартовые остатки сохранены');
 export const markReconciled = (a, clear = false) =>
-  act(() => api.markReconciled(a.id, clear), clear ? 'Отметка сверки снята' : `«${a.name}»: сверено`);
+  act(() => api.markReconciled(a.id, clear), clear ? 'Отметка сверки снята' : `«${a.name}»: сумма сверена`);
 export const deleteAccount = (id) => act(() => api.deleteAccount(id), 'Счёт удалён');
 export const saveCategory = (c) => act(() => api.saveCategory(c), 'Категория сохранена');
 // Лимиты сразу для нескольких категорий: [{ category, monthly_limit, limit_from, limit_until }].

@@ -434,7 +434,10 @@ body.sortable-dragging, .sortable-drag { user-select: none; }
 
 .statement-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .statement { border: 1px solid var(--border); border-radius: var(--radius); }
-.statement > .tx-row + .tx-row { border-top: 1px solid var(--border); }
+.statement > .statement-line + .statement-line { border-top: 1px solid var(--border); }
+.statement-line { display: flex; align-items: center; padding-right: 6px; background: var(--surface); }
+.statement-line.active { background: var(--primary-soft); }
+.statement-line > .tx-row { flex: 1; min-width: 0; padding-right: 8px; }
 .amount-col { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
 .amount-col .after { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -1141,3 +1144,25 @@ html.modal-open { overflow: hidden; }
 .rec-mark { color: var(--income); }
 .reconcile-box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .reconcile-text { display: flex; flex-direction: column; gap: 2px; }
+
+/* Выписка по счёту и панель операции справа от неё («+» в выписке, нажатие на операцию). */
+.statement-add { flex: none; border: 1px solid var(--primary); color: var(--primary); }
+.statement-add.active { background: var(--primary-soft); }
+.panel-slot { display: contents; }
+.modal-backdrop.paired { gap: 12px; padding: 12px; }
+.modal-backdrop.paired > .modal { border-radius: 18px; }
+.side-panel { max-width: 420px; box-shadow: 0 4px 30px rgba(0, 0, 0, .2); animation: panel-in .22s ease-out; }
+@keyframes panel-in { from { opacity: 0; transform: translateX(-24px); } }
+/* Узкий экран: выписка сверху (её можно листать), панель операции под ней — окна не перекрывают друг друга. */
+@media (max-width: 979px) {
+  .modal-backdrop.paired { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 8px 0 0; }
+  .modal-backdrop.paired > .modal { max-width: none; flex: 1 1 30%; min-height: 0; max-height: none; }
+  .modal-backdrop.paired > .side-panel { flex: 0 1 auto; max-height: 68vh; border-radius: 18px 18px 0 0; }
+  .side-panel { animation-name: panel-up; }
+  @keyframes panel-up { from { opacity: 0; transform: translateY(24px); } }
+}
+@media (min-width: 980px) {
+  .modal-backdrop.paired > .modal { flex: 0 1 560px; }
+  .modal-backdrop.paired > .side-panel { flex: 0 0 420px; }
+}
+@media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }

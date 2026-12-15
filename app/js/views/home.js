@@ -1,13 +1,13 @@
 // Главная: сводка, счета по группам, выписка по счёту и редактор счёта.
 import { ref, reactive, computed, watch } from 'vue';
 import { api } from '../api.js?v=2612141930';
-import { state, isAdmin, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612141930';
+import { state, isAdmin, canDeleteTx, deleteTransaction, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612141930';
 import { limitStatus } from '../categories.js?v=2612141930';
 import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612141930';
 import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso } from '../utils.js?v=2612141930';
 import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612141930';
 import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612141930';
-import { useLookups, swipeDelete } from './operations.js?v=2612141930';
+import { useLookups, swipeDelete, TxEditor, copyOfTx } from './operations.js?v=2612141930';
 import { CashbackCard } from './cashback.js?v=2612141930';
 import { CardChip, CARD_STYLES, defaultStyle, isCardType, cardImageFromFile } from '../cards.js?v=2612141930';
 
@@ -20,7 +20,7 @@ function creditInfo(a) {
   return balance > 0 ? `долг ${money(debt)} из ${money(limit)}` : `доступно ${money(available)} из ${money(limit)}`;
 }
 
-// Дата последней сверки с настоящей картой.
+// Дата последней сверки: остаток в приложении совпал с настоящим (карта, наличные, счёт в банке).
 function reconcileInfo(a) {
   if (!a.reconciled_at) return null;
   const at = new Date(a.reconciled_at);
@@ -267,10 +267,10 @@ const StartBalances = {
 
 // Выписка: все движения по счёту и остаток после каждого.
 const AccountStatement = {
-  components: { Modal, Icon, CardChip },
+  components: { Modal, Icon, CardChip, ConfirmButton, TxEditor },
   directives: { longPress: vLongPress, swipeLeft: vSwipeLeft },
   props: { account: Object },
-  emits: ['close', 'edit', 'copy', 'edit-account'],
+  emits: ['close', 'edit-account'],
   setup(props) {
     const { categoryById, accountById } = useLookups();
     const rows = ref(null);
@@ -312,10 +312,26 @@ const AccountStatement = {
       try { await markReconciled(account.value, clear); } catch { /* показано */ } finally { recBusy.value = false; }
     }
     const shortDate = (iso) => parseIso(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: '2-digit' });
-    return { account, balance, items, rows, money, shortDate, rec, recBusy, reconcile, creditInfo, swipeDelete, admin: computed(isAdmin) };
+
+    // Новая операция, правка и копия открываются панелью справа от выписки, а не поверх неё.
+    // key заново создаёт форму, когда в открытой панели выбрали другую операцию.
+    const side = ref(null);
+    let sideSeq = 0;
+    const openSide = (tx) => { side.value = { tx, key: ++sideSeq }; };
+    const canDelete = (t) => !state.offline && canDeleteTx(t);
+    async function removeTx(t) {
+      try {
+        await deleteTransaction(t);
+        if (side.value?.tx?.id === t.id) side.value = null;
+      } catch { /* показано */ }
+    }
+    return {
+      state, account, balance, items, rows, money, shortDate, rec, recBusy, reconcile, creditInfo, swipeDelete,
+      side, openSide, copyOfTx, canDelete, removeTx, admin: computed(isAdmin),
+    };
   },
   template: `
-    <modal :title="account.icon + ' ' + account.name" @close="$emit('close')">
+    <modal :title="account.icon + ' ' + account.name" :paired="!!side" @close="$emit('close')">
       <div class="statement-head">
         <card-chip :account="account" size="lg"/>
         <div class="grow">
@@ -323,34 +339,41 @@ const AccountStatement = {
           <div :class="['hero', { negative: balance < 0 }]">{{ money(balance) }}</div>
           <div v-if="creditInfo(account)" class="hint">{{ creditInfo(account) }}</div>
         </div>
+        <button v-if="!state.offline" type="button" :class="['icon-btn', 'statement-add', { active: side && !side.tx }]" title="Добавить операцию" aria-label="Добавить операцию" @click="openSide(null)"><icon name="plus" :size="20"/></button>
         <button v-if="admin" class="icon-btn statement-edit" title="Изменить счёт" aria-label="Изменить счёт" @click="$emit('edit-account', account)"><icon name="edit" :size="20"/></button>
       </div>
       <div class="card pad reconcile-box">
         <div class="reconcile-text">
-          <b>Сверка с картой</b>
+          <b>Сверка</b>
           <span v-if="!rec" class="hint">Ещё не проводилась</span>
           <span v-else class="hint rec-mark">✓ Последняя: {{ rec.full }}</span>
         </div>
         <div class="btn-row">
-          <button type="button" class="btn primary small" :disabled="recBusy" @click="reconcile()">✓ Сумма совпадает с картой</button>
+          <button type="button" class="btn primary small" :disabled="recBusy" @click="reconcile()">✓ Сумма совпадает</button>
           <button v-if="rec" type="button" class="btn ghost small" :disabled="recBusy" @click="reconcile(true)">Снять отметку</button>
         </div>
       </div>
       <p v-if="rows === null" class="empty">Загрузка…</p>
       <p v-else-if="!items.length" class="empty">Движений по счёту пока нет</p>
       <div v-else class="list statement">
-        <button v-for="i in items.slice(0, 300)" :key="i.t.id" class="tx-row" v-long-press="() => $emit('copy', i.t)" v-swipe-left="swipeDelete(i.t)" @click="$emit('edit', i.t)">
-          <span class="tx-icon" aria-hidden="true">{{ i.icon }}</span>
-          <span class="tx-main">
-            <span class="tx-title">{{ i.title }}</span>
-            <span class="tx-sub">{{ [shortDate(i.t.date), i.t.note].filter(Boolean).join(' · ') }}</span>
-          </span>
-          <span class="amount-col">
-            <span :class="['tx-amount', i.effect > 0 ? 'income' : '']">{{ i.effect > 0 ? '+' : '−' }}{{ money(Math.abs(i.effect)) }}</span>
-            <span :class="['after', { negative: i.after < 0 }]">{{ money(i.after) }}</span>
-          </span>
-        </button>
+        <div v-for="i in items.slice(0, 300)" :key="i.t.id" :class="['statement-line', { active: side?.tx?.id === i.t.id }]" v-swipe-left="swipeDelete(i.t)">
+          <button type="button" class="tx-row" v-long-press="() => openSide(copyOfTx(i.t))" @click="openSide(i.t)">
+            <span class="tx-icon" aria-hidden="true">{{ i.icon }}</span>
+            <span class="tx-main">
+              <span class="tx-title">{{ i.title }}</span>
+              <span class="tx-sub">{{ [shortDate(i.t.date), i.t.note].filter(Boolean).join(' · ') }}</span>
+            </span>
+            <span class="amount-col">
+              <span :class="['tx-amount', i.effect > 0 ? 'income' : '']">{{ i.effect > 0 ? '+' : '−' }}{{ money(Math.abs(i.effect)) }}</span>
+              <span :class="['after', { negative: i.after < 0 }]">{{ money(i.after) }}</span>
+            </span>
+          </button>
+          <confirm-button v-if="canDelete(i.t)" label="Удалить операцию" confirm-text="Удалить?" @confirm="removeTx(i.t)"/>
+        </div>
       </div>
+      <template #aside>
+        <tx-editor v-if="side" :key="side.key" panel :tx="side.tx" :account-id="account.id" @close="side = null"/>
+      </template>
     </modal>`,
 };
 
@@ -553,8 +576,7 @@ export const HomeView = {
       </div>
       </template>
 
-      <account-statement v-if="viewing" :account="viewing" @close="viewing = null"
-        @edit="$emit('edit', $event)" @copy="$emit('copy', $event)" @edit-account="editAccount"/>
+      <account-statement v-if="viewing" :account="viewing" @close="viewing = null" @edit-account="editAccount"/>
       <account-editor v-if="editing" :account="editing" @close="editing = null"/>
       <start-balances v-if="startOpen" @close="startOpen = false"/>
     </section>`,

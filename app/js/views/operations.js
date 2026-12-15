@@ -272,9 +272,10 @@ export const OperationsView = {
     </section>`,
 };
 
+// panel — открыть сбоку от выписки по счёту, accountId — счёт новой операции по умолчанию.
 export const TxEditor = {
   components: { Modal, Icon, AccountSelect, CategoryPicker },
-  props: { tx: Object },
+  props: { tx: Object, panel: Boolean, accountId: String },
   emits: ['close'],
   setup(props, { emit }) {
     const t = props.tx;
@@ -291,7 +292,7 @@ export const TxEditor = {
       kind: t?.kind ?? 'expense',
       amount: amountToInput(t?.amount),
       category_id: t?.category_id ?? null,
-      account_id: t?.account_id ?? (state.accounts.some((a) => a.id === lastAccount && !a.archived) ? lastAccount : firstAccount()),
+      account_id: t?.account_id ?? props.accountId ?? (state.accounts.some((a) => a.id === lastAccount && !a.archived) ? lastAccount : firstAccount()),
       to_account_id: t?.to_account_id ?? null,
       date: t?.date ?? today(),
       note: t?.note ?? '',
@@ -411,15 +412,16 @@ export const TxEditor = {
     return {
       state, form, accountGroups,
       readOnly, canDelete, author, busy, error, warning, cashback, amountEl, save, remove, confirmDelete,
+      formId: props.panel ? 'tx-form-side' : 'tx-form',
       title: readOnly ? 'Операция (просмотр)' : t?.id ? 'Операция' : t ? 'Копия операции' : 'Новая операция',
     };
   },
   template: `
-    <modal :title="title" @close="$emit('close')">
+    <modal :title="title" :panel="panel" @close="$emit('close')">
       <p v-if="readOnly" class="readonly-note">
         Эту запись сделал(а) {{ author ?? 'другой участник' }}. Изменить её может только администратор бюджета.
       </p>
-      <form id="tx-form" class="stack" @submit.prevent="save">
+      <form :id="formId" class="stack" @submit.prevent="save">
         <fieldset class="plain stack" :disabled="readOnly">
           <div class="segmented kind-switch" role="radiogroup" aria-label="Тип операции">
             <button type="button" role="radio" :aria-checked="form.kind==='expense'" :class="['k-expense', {active: form.kind==='expense'}]" @click="form.kind='expense'">Расход</button>
@@ -479,7 +481,7 @@ export const TxEditor = {
           <button v-if="form.id && canDelete" type="button" :class="['btn', confirmDelete ? 'danger' : 'danger-ghost']" :disabled="busy" @click="remove">{{ confirmDelete ? 'Точно удалить?' : 'Удалить' }}</button>
           <span class="spacer"></span>
           <button type="button" class="btn ghost" @click="$emit('close')">Отмена</button>
-          <button type="submit" form="tx-form" class="btn primary" :disabled="busy">
+          <button type="submit" :form="formId" class="btn primary" :disabled="busy">
             {{ busy ? 'Сохраняю…' : warning ? 'Сохранить всё равно' : 'Сохранить' }}</button>
         </template>
         <template v-else>

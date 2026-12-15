@@ -97,7 +97,7 @@ export default {
   saveAccount: (a) => save('accounts', ACCOUNT_FIELDS, a),
   deleteAccount: (id) => remove('accounts', id),
   listBalances: () => run(sb.from('account_balances').select('*')),
-  // Отметка «Сверено»: остаток в приложении совпал с настоящей картой. Может ставить любой участник.
+  // Отметка «Сумма совпадает»: остаток в приложении совпал с настоящим (карта, наличные, счёт). Может ставить любой участник.
   markReconciled: (id, clear = false) => run(sb.rpc('mark_reconciled', { p_account: id, p_clear: clear })),
 
   listCategories: () => run(sb.from('categories').select('*').order('sort').order('created_at')),
