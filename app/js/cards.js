@@ -92,6 +92,14 @@ function measureImage(url) {
   img.src = url;
 }
 
+// Внешний вид карты для своих плиток: фон, цвет надписей, подпись банка и светлая ли она.
+export function cardLook(account) {
+  const style = CARD_STYLES[account?.card_style] ?? CARD_STYLES[defaultStyle(account ?? {})];
+  const image = account?.card_image;
+  if (image) measureImage(image);
+  return { ...style, image, light: image ? !!imageLight.get(image) : gradientIsLight(style.bg) };
+}
+
 // <card-chip :account="a" size="sm|md|lg"/> — карточка для карт, значок для остальных счетов.
 // percent — подпись прямо на карте (кэшбэк), тёмная на светлой карте и светлая на тёмной.
 export const CardChip = {
