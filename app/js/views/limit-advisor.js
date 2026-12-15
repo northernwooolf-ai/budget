@@ -2,12 +2,12 @@
 // уходят в GigaChat, предложенные лимиты можно поправить или снять галочку, и только потом они применяются.
 // Предложение хранится на устройстве, пока его явно не применят или не отменят.
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
-import { api } from '../api.js?v=2612150500';
-import { state, saveCategoryLimits, ADVICE_KEY, toast } from '../store.js?v=2612150500';
-import { isoDate, parseIso, today, rub, money, parseAmount, amountToInput } from '../utils.js?v=2612150500';
-import { categoryTree, categoryLabel, groupLabel } from '../categories.js?v=2612150500';
-import { expanded, toggleIn } from '../ui-state.js?v=2612150500';
-import { Icon } from '../components.js?v=2612150500';
+import { api } from '../api.js?v=2612151440';
+import { state, saveCategoryLimits, ADVICE_KEY, toast } from '../store.js?v=2612151440';
+import { isoDate, parseIso, today, rub, money, parseAmount, amountToInput } from '../utils.js?v=2612151440';
+import { categoryTree, categoryLabel, groupLabel } from '../categories.js?v=2612151440';
+import { expanded, toggleIn } from '../ui-state.js?v=2612151440';
+import { Icon } from '../components.js?v=2612151440';
 
 const DAYS = 90;
 const WINDOW_DAYS = 30; // для расчёта период делится на три отрезка: так виден разовый всплеск
