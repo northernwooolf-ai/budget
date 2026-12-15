@@ -1,7 +1,7 @@
 import { ref } from 'vue';
-import { appearance, SCHEMES, ACCENTS, setBackground, clearBackground, resetAppearance } from '../appearance.js?v=2612150540';
-import { toast } from '../store.js?v=2612150540';
-import { accordion } from '../ui-state.js?v=2612150540';
+import { appearance, SCHEMES, ACCENTS, setBackground, clearBackground, resetAppearance } from '../appearance.js?v=2612151440';
+import { toast } from '../store.js?v=2612151440';
+import { accordion } from '../ui-state.js?v=2612151440';
 
 export const AppearanceSettings = {
   setup() {
