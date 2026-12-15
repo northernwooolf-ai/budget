@@ -1,5 +1,5 @@
 import { createApp, ref, computed, onMounted, onBeforeUnmount } from 'vue';
-import { state, init, undoLast } from './store.js?v=2612151440';
+import { state, init, undoLast, loadProfile, signOut, toast } from './store.js?v=2612151440';
 import { localGet, localSet } from './utils.js?v=2612151440';
 import { Icon } from './components.js?v=2612151440';
 import { appearance } from './appearance.js?v=2612151440';
@@ -57,7 +57,9 @@ const App = {
 
     const undoTitle = computed(() => (state.undoStack.length ? `Отменить ${state.undoStack.at(-1).text}` : ''));
 
-    return { state, appearance, lock, TABS, tab, editor, setTab, openEditor, openCopy, fabHidden, fabOpen, fabPick, importing, savedAtLabel, simpleView, deletingTx, undoLast, undoTitle };
+    const retryProfile = () => loadProfile().catch((e) => toast(e.message, 'error'));
+
+    return { state, retryProfile, signOut, appearance, lock, TABS, tab, editor, setTab, openEditor, openCopy, fabHidden, fabOpen, fabPick, importing, savedAtLabel, simpleView, deletingTx, undoLast, undoTitle };
   },
   template: `
     <div v-if="appearance.bg" class="app-bg" :style="{ backgroundImage: 'url(' + appearance.bg + ')' }" aria-hidden="true"></div>
@@ -68,6 +70,15 @@ const App = {
     <div v-if="!state.ready" class="center-page"><p class="muted">Загрузка…</p></div>
     <auth-view v-else-if="!state.session"/>
     <lock-screen v-else-if="lock.locked"/>
+    <div v-else-if="!state.me && state.profileLoading" class="center-page"><p class="muted">Загрузка…</p></div>
+    <div v-else-if="!state.me && state.profileError" class="center-page">
+      <div class="card auth-card">
+        <h1>Не удалось открыть бюджет</h1>
+        <p class="form-error" role="alert">{{ state.profileError }}</p>
+        <button class="btn primary wide" @click="retryProfile">Повторить</button>
+        <button class="btn ghost wide" @click="signOut">Выйти из аккаунта</button>
+      </div>
+    </div>
     <onboarding-view v-else-if="!state.me"/>
     <div v-else :class="['shell', { simple: simpleView }]">
       <nav v-if="!simpleView" class="nav" aria-label="Разделы">
