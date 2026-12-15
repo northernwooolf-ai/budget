@@ -1253,3 +1253,12 @@ html.modal-open { overflow: hidden; }
 .preset-preview .pp-card { position: absolute; left: 7px; right: 22px; top: 8px; height: 18px; border-radius: 4px; }
 .preset-preview .pp-line { position: absolute; left: 7px; width: 46%; top: 32px; height: 5px; border-radius: 3px; opacity: .55; }
 .preset-preview .pp-btn { position: absolute; right: 6px; bottom: 6px; width: 16px; height: 16px; border-radius: 50%; }
+
+/* ---------- Обязательные платежи по долгам ---------- */
+.pay-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.month-cash { justify-content: space-between; }
+.month-cash b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.month-cash-list { margin-top: 0; }
+.debt-payments .card-head { align-items: baseline; }
+.debt-payments .limits { margin-top: 10px; }
+.month-plan { margin: 0 0 14px; }

@@ -1,13 +1,13 @@
 // Операции со скриншотов из банка или надиктованные голосом: GigaChat находит операции, вы проверяете и добавляете.
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
-import { api } from '../api.js?v=2612151440';
-import { state, isAdmin, importTransactions, toast } from '../store.js?v=2612151440';
-import { money, parseAmount, amountToInput, today, isoDate, parseIso, localGet, localSet, bySort } from '../utils.js?v=2612151440';
-import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612151440';
-import { Icon, Modal } from '../components.js?v=2612151440';
-import { bankKey, AccountSelect } from '../cards.js?v=2612151440';
-import { CategoryPicker } from './category-picker.js?v=2612151440';
-import { speechSupported, listen } from '../speech.js?v=2612151440';
+import { api } from '../api.js?v=2612151930';
+import { state, isAdmin, importTransactions, toast } from '../store.js?v=2612151930';
+import { money, parseAmount, amountToInput, today, isoDate, parseIso, localGet, localSet, bySort } from '../utils.js?v=2612151930';
+import { ACCOUNT_TYPES, typeOf } from '../account-types.js?v=2612151930';
+import { Icon, Modal } from '../components.js?v=2612151930';
+import { bankKey, AccountSelect } from '../cards.js?v=2612151930';
+import { CategoryPicker } from './category-picker.js?v=2612151930';
+import { speechSupported, listen } from '../speech.js?v=2612151930';
 
 // ---------- Память: какой магазин в какую категорию, какой банк на какой счёт ----------
 

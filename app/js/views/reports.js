@@ -1,14 +1,15 @@
 import { ref, computed, watch } from 'vue';
-import { api } from '../api.js?v=2612151440';
-import { state, isAdmin } from '../store.js?v=2612151440';
-import { LimitAdvisor, hasAdvice } from './limit-advisor.js?v=2612151440';
-import { expanded, toggleIn } from '../ui-state.js?v=2612151440';
-import { rub, money, isoDate, parseIso, addMonths, monthLabel, bySort, localGet, localSet } from '../utils.js?v=2612151440';
-import { categoryTree, groupLabel, categoryLabel, spendingMaps, limitTree } from '../categories.js?v=2612151440';
-import { RingChart, TrendChart, SLICE_COLORS, OTHER_COLOR } from '../charts.js?v=2612151440';
-import { Icon, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612151440';
-import { swipeDelete } from './operations.js?v=2612151440';
-import { CashbackHistory } from './cashback.js?v=2612151440';
+import { api } from '../api.js?v=2612151930';
+import { state, isAdmin } from '../store.js?v=2612151930';
+import { LimitAdvisor, hasAdvice } from './limit-advisor.js?v=2612151930';
+import { expanded, toggleIn } from '../ui-state.js?v=2612151930';
+import { rub, money, isoDate, parseIso, addMonths, monthLabel, bySort, localGet, localSet } from '../utils.js?v=2612151930';
+import { categoryTree, groupLabel, categoryLabel, spendingMaps, limitTree } from '../categories.js?v=2612151930';
+import { RingChart, TrendChart, SLICE_COLORS, OTHER_COLOR } from '../charts.js?v=2612151930';
+import { Icon, MonthSwitcher, vLongPress, vSwipeLeft } from '../components.js?v=2612151930';
+import { swipeDelete } from './operations.js?v=2612151930';
+import { CashbackHistory } from './cashback.js?v=2612151930';
+import { debtPayments } from '../debts.js?v=2612151930';
 
 const limitDate = (iso) => parseIso(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
 
@@ -131,6 +132,14 @@ export const ReportsView = {
 
     const limits = computed(() => limitTree());
     const limitsEmpty = computed(() => !limits.value.sections.length && !limits.value.loose.length);
+    // План месяца: лимиты на расходы плюс обязательные платежи по долгам — столько денег нужно заложить.
+    const plan = computed(() => {
+      const l = limits.value;
+      const spend = l.sections.reduce((a, s) => a + s.limit, 0) + l.loose.reduce((a, c) => a + c.limit, 0);
+      const debts = debtPayments().reduce((a, p) => a + p.planned, 0);
+      const income = state.transactions.filter((t) => t.kind === 'income').reduce((a, t) => a + Number(t.amount), 0);
+      return { spend, debts, total: spend + debts, income, free: income - spend - debts };
+    });
     const openLimits = expanded.limitSections;
     const toggleLimit = (id) => toggleIn(openLimits, id);
     const advising = ref(hasAdvice()); // открыт расчёт лимитов; неутверждённое предложение сохраняется между запусками
@@ -176,7 +185,7 @@ export const ReportsView = {
     });
 
     return {
-      state, advising, admin, open, toggle, spendView, trendMode, months, subject, drill, spending, ring, selectSlice, limits, limitsEmpty, openLimits, toggleLimit,
+      state, advising, admin, open, toggle, spendView, trendMode, months, subject, drill, spending, ring, selectSlice, limits, limitsEmpty, plan, openLimits, toggleLimit,
       history, historyError, trendSeries, expenseGroups, expenseTree, groupLabel, Math, flowKind, flow, toggleFlow,
       picked, pickedList, catById, accName, shortDate, swipeDelete,
       money: rub, // в отчётах — итоги, показываем без копеек
@@ -266,6 +275,15 @@ export const ReportsView = {
           <button v-if="admin && !state.offline && !advising" type="button" class="btn small" @click="advising = true">Рассчитать</button>
         </div>
         <limit-advisor v-if="advising" @close="advising = false"/>
+        <div v-if="plan.debts && !advising" class="kv-list month-plan">
+          <div class="kv"><span>Лимиты на расходы</span><b>{{ money(plan.spend) }}</b></div>
+          <div class="kv"><span>Платежи по долгам</span><b>{{ money(plan.debts) }}</b></div>
+          <div class="kv kv-total"><span>Нужно на месяц</span><b>{{ money(plan.total) }}</b></div>
+          <div v-if="plan.income" class="kv"><span>Доходы за месяц</span><b class="income">{{ money(plan.income) }}</b></div>
+          <div v-if="plan.income" class="kv kv-total"><span>{{ plan.free < 0 ? 'Не хватает' : 'Свободно' }}</span>
+            <b :class="plan.free < 0 ? 'negative' : 'income'">{{ money(Math.abs(plan.free)) }}</b></div>
+          <p class="hint kv-note">Платежи по долгам не расходы, но деньги на них нужно заложить вместе с лимитами.</p>
+        </div>
         <p v-if="limitsEmpty && !advising" class="empty">Лимиты не заданы. Их можно рассчитать или указать для разделов и категорий в «Настройки → Категории».</p>
         <div class="limit-sections">
           <div v-for="s in limits.sections" :key="s.id" class="limit-section">

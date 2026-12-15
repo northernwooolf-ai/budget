@@ -1,6 +1,6 @@
 import { ref, onMounted } from 'vue';
-import { lock, unlock, enableLock, disableLock } from '../lock.js?v=2612151440';
-import { state, signOut, toast } from '../store.js?v=2612151440';
+import { lock, unlock, enableLock, disableLock } from '../lock.js?v=2612151930';
+import { state, signOut, toast } from '../store.js?v=2612151930';
 
 // Экран замка: приложение открыто, но данные скрыты до подтверждения отпечатком.
 export const LockScreen = {
