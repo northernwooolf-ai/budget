@@ -143,9 +143,9 @@ export const SettingsView = {
       </div>
       <account-editor v-if="addingAccount" :account="addingAccount" @close="addingAccount = null"/>
 
-      <categories-settings/>
-
       <appearance-settings/>
+
+      <categories-settings/>
 
       <security-settings/>
 

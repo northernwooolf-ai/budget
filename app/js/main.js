@@ -87,10 +87,6 @@ const App = {
           :aria-current="tab===t.id ? 'page' : null" @click="setTab(t.id)">
           <icon :name="t.icon" :size="22"/><span>{{ t.label }}</span>
         </button>
-        <button class="btn primary nav-add" @click="openEditor(null)"><icon name="plus"/> Добавить операцию</button>
-        <button v-if="!state.offline" class="btn nav-add" @click="importing = 'shot'"><icon name="camera"/> Загрузить скриншот</button>
-        <button v-if="!state.offline" class="btn nav-add" @click="importing = 'voice'"><icon name="mic"/> Надиктовать</button>
-        <button v-if="!state.offline && state.undoStack.length" class="btn nav-add" :title="undoTitle" @click="undoLast"><icon name="rotateBack"/> Отменить ({{ state.undoStack.length }})</button>
       </nav>
       <main :class="['main', { 'main-chat': tab==='ask' && !simpleView }]">
         <home-view v-if="tab==='home' || simpleView" @edit="openEditor" @copy="openCopy"/>
@@ -114,6 +110,22 @@ const App = {
           <icon name="plus" :size="28"/>
         </button>
       </template>
+      <!-- На компьютере места много: круглые кнопки справа стоят столбиком сразу, без раскрытия. -->
+      <div v-if="!simpleView && tab !== 'ask'" class="desk-actions" role="toolbar" aria-label="Добавить" aria-orientation="vertical">
+        <button v-if="!state.offline && state.undoStack.length" type="button" class="desk-act small" :aria-label="undoTitle" @click="undoLast">
+          <icon name="rotateBack" :size="20"/><span class="fab-undo-count" aria-hidden="true">{{ state.undoStack.length }}</span>
+          <span class="desk-act-label" aria-hidden="true">{{ undoTitle }}</span>
+        </button>
+        <button v-if="!state.offline" type="button" class="desk-act" aria-label="Загрузить скриншот" @click="importing = 'shot'">
+          <icon name="camera" :size="22"/><span class="desk-act-label" aria-hidden="true">Загрузить скриншот</span>
+        </button>
+        <button v-if="!state.offline" type="button" class="desk-act" aria-label="Надиктовать" @click="importing = 'voice'">
+          <icon name="mic" :size="22"/><span class="desk-act-label" aria-hidden="true">Надиктовать</span>
+        </button>
+        <button type="button" class="desk-act big" aria-label="Добавить операцию" @click="openEditor(null)">
+          <icon name="plus" :size="28"/><span class="desk-act-label" aria-hidden="true">Добавить операцию</span>
+        </button>
+      </div>
       <tx-editor v-if="editor" :tx="editor.tx" @close="editor = null"/>
       <import-view v-if="importing" :mode="importing" @close="importing = null"/>
       <tx-delete-confirm v-if="deletingTx" :tx="deletingTx" @close="deletingTx = null"/>

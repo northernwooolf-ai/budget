@@ -36,6 +36,9 @@
 :root[data-scheme="graphite"] { --bg: #eef0f3; --surface: #ffffff; --surface-2: #e9ecf0; --text: #14171c; --text-2: #4a515c; --muted: #7b828d; }
 :root[data-scheme="ocean"] { --bg: #eaf2f8; --surface: #f8fbfe; --surface-2: #e4eef6; --text: #0e1a26; --text-2: #3f5466; --muted: #6f8597; }
 :root[data-scheme="warm"] { --bg: #f5f1ea; --surface: #fffdf9; --surface-2: #f0eadf; --text: #1c1813; --text-2: #574d40; --muted: #8a7f70; }
+:root[data-scheme="mint"] { --bg: #e9f5ef; --surface: #f8fdfa; --surface-2: #e0f0e8; --text: #0d1f17; --text-2: #3d5a4c; --muted: #6d8a7c; }
+:root[data-scheme="lavender"] { --bg: #f1eef9; --surface: #fcfbff; --surface-2: #e9e4f6; --text: #1a1530; --text-2: #50486a; --muted: #847b9c; }
+:root[data-scheme="rose"] { --bg: #f9eef1; --surface: #fffbfc; --surface-2: #f4e4e9; --text: #2a1219; --text-2: #6a4752; --muted: #9c7a85; }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -65,6 +68,9 @@
   :root[data-scheme="graphite"]:not([data-theme="light"]) { --bg: #101216; --surface: #1a1d23; --surface-2: #242830; --text: #eceff4; --text-2: #b9c0cc; --muted: #858d99; }
   :root[data-scheme="ocean"]:not([data-theme="light"]) { --bg: #0b141d; --surface: #13202c; --surface-2: #1b2b3a; --text: #e8f1f8; --text-2: #b3c6d6; --muted: #7f95a8; }
   :root[data-scheme="warm"]:not([data-theme="light"]) { --bg: #14110d; --surface: #1f1b16; --surface-2: #2a251e; --text: #f3eee6; --text-2: #cdc3b4; --muted: #978c7c; }
+  :root[data-scheme="mint"]:not([data-theme="light"]) { --bg: #0b1712; --surface: #13221b; --surface-2: #1b2e25; --text: #e6f4ec; --text-2: #b0cbbd; --muted: #7c978a; }
+  :root[data-scheme="lavender"]:not([data-theme="light"]) { --bg: #12101c; --surface: #1c1928; --surface-2: #262236; --text: #efecf8; --text-2: #c4bdd8; --muted: #8f88a6; }
+  :root[data-scheme="rose"]:not([data-theme="light"]) { --bg: #1a0f13; --surface: #26171d; --surface-2: #321f27; --text: #f8ecf0; --text-2: #d9bfc8; --muted: #a38892; }
 }
 
 /* Явно выбранная тёмная тема — те же значения, что выше. */
@@ -96,6 +102,9 @@
 :root[data-theme="dark"][data-scheme="graphite"] { --bg: #101216; --surface: #1a1d23; --surface-2: #242830; --text: #eceff4; --text-2: #b9c0cc; --muted: #858d99; }
 :root[data-theme="dark"][data-scheme="ocean"] { --bg: #0b141d; --surface: #13202c; --surface-2: #1b2b3a; --text: #e8f1f8; --text-2: #b3c6d6; --muted: #7f95a8; }
 :root[data-theme="dark"][data-scheme="warm"] { --bg: #14110d; --surface: #1f1b16; --surface-2: #2a251e; --text: #f3eee6; --text-2: #cdc3b4; --muted: #978c7c; }
+:root[data-theme="dark"][data-scheme="mint"] { --bg: #0b1712; --surface: #13221b; --surface-2: #1b2e25; --text: #e6f4ec; --text-2: #b0cbbd; --muted: #7c978a; }
+:root[data-theme="dark"][data-scheme="lavender"] { --bg: #12101c; --surface: #1c1928; --surface-2: #262236; --text: #efecf8; --text-2: #c4bdd8; --muted: #8f88a6; }
+:root[data-theme="dark"][data-scheme="rose"] { --bg: #1a0f13; --surface: #26171d; --surface-2: #321f27; --text: #f8ecf0; --text-2: #d9bfc8; --muted: #a38892; }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -136,7 +145,7 @@ button { cursor: pointer; }
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface); border-top: 1px solid var(--border);
 }
-.nav .nav-brand, .nav .nav-add { display: none; }
+.nav .nav-brand { display: none; }
 .nav-item {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   border: 0; background: none; color: var(--muted); font-size: .72rem;
@@ -162,7 +171,6 @@ button { cursor: pointer; }
   }
   .nav-item:hover { background: var(--surface-2); }
   .nav-item.active { background: var(--primary-soft); }
-  .nav .nav-add { display: inline-flex; margin-top: 16px; }
   .fab { display: none; }
   .main { margin-left: 240px; margin-right: auto; padding: 0 32px 48px; max-width: 840px; }
   .shell .main { margin-left: max(240px, calc(50vw - 300px)); }
@@ -863,7 +871,6 @@ button.plate { -webkit-appearance: none; appearance: none; }
 
 /* ---------- Заголовок главной: несколько кнопок справа ---------- */
 .head-actions { display: flex; align-items: center; gap: 8px; }
-.nav .nav-add + .nav-add { margin-top: 6px; }
 
 /* ---------- Упрощённый вид: деньги и кэшбэки прилипают к верху вместе ---------- */
 .simple-top {
@@ -1166,3 +1173,51 @@ html.modal-open { overflow: hidden; }
   .modal-backdrop.paired > .side-panel { flex: 0 0 420px; }
 }
 @media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
+
+/* Компьютер: круглые кнопки действий справа внизу столбиком, все видны сразу.
+   Подпись выезжает слева при наведении или фокусе с клавиатуры. */
+.desk-actions { display: none; }
+@media (min-width: 900px) {
+  .desk-actions {
+    position: fixed; right: 28px; bottom: 28px; z-index: 21;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .desk-act {
+    position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; background: var(--primary); color: var(--primary-ink);
+    box-shadow: 0 4px 14px rgb(0 0 0 / .28); transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .desk-act.big { width: 60px; height: 60px; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+  .desk-act.small {
+    width: 44px; height: 44px; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  }
+  .desk-act:hover { transform: scale(1.06); box-shadow: 0 6px 20px rgb(0 0 0 / .35); }
+  .desk-act:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+  .desk-act-label {
+    position: absolute; right: calc(100% + 12px); top: 50%; transform: translate(6px, -50%);
+    padding: 6px 12px; border-radius: 8px; white-space: nowrap; font-size: .88rem; font-weight: 500;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow);
+    opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease;
+  }
+  .desk-act:hover .desk-act-label, .desk-act:focus-visible .desk-act-label { opacity: 1; transform: translate(0, -50%); }
+  /* Пока экран неширокий, список не уходит под кнопки. */
+  .shell:not(.simple) .main:not(.main-chat) { padding-bottom: 120px; }
+}
+@media (min-width: 900px) and (max-width: 1320px) {
+  .shell:not(.simple) .main:not(.main-chat) { padding-right: 104px; }
+}
+@media (prefers-reduced-motion: reduce) { .desk-act, .desk-act-label { transition: none; } }
+
+/* Готовые темы: маленький образец экрана — фон, карточка и акцентная кнопка. */
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.preset-opt {
+  display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 8px; text-align: left;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: .85rem;
+}
+.preset-opt.selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.preset-preview {
+  position: relative; height: 58px; border-radius: 8px; overflow: hidden; border: 1px solid rgb(0 0 0 / .08);
+}
+.preset-preview .pp-card { position: absolute; left: 7px; right: 22px; top: 8px; height: 18px; border-radius: 4px; }
+.preset-preview .pp-line { position: absolute; left: 7px; width: 46%; top: 32px; height: 5px; border-radius: 3px; opacity: .55; }
+.preset-preview .pp-btn { position: absolute; right: 6px; bottom: 6px; width: 16px; height: 16px; border-radius: 50%; }
