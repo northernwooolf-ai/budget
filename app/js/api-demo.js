@@ -3,8 +3,8 @@
 import {
   friendlyError, ACCOUNT_FIELDS, CATEGORY_FIELDS, GROUP_FIELDS, TX_FIELDS, CASHBACK_FIELDS,
   DEFAULT_ACCOUNTS, DEFAULT_CATEGORY_GROUPS, DEFAULT_LOOSE_CATEGORIES,
-} from './api-common.js?v=2612151440';
-import { pick, isoDate, localGet, localSet } from './utils.js?v=2612151440';
+} from './api-common.js?v=2612151930';
+import { pick, isoDate, localGet, localSet } from './utils.js?v=2612151930';
 
 const KEY = 'budget-demo-db-v3';
 const PARTNER_ID = 'demo-partner';
@@ -97,7 +97,9 @@ function seedSample(hh) {
   const savings = account({ name: 'Накопительный счёт', icon: '🐷', type: 'deposit', initial_balance: 250000 });
   const broker = account({ name: 'Брокерский счёт', icon: '📈', type: 'investment', initial_balance: 180000 });
   account({ name: 'Брат Андрей', icon: '🤝', type: 'lent', initial_balance: 30000 });
-  const mortgage = account({ name: 'Ипотека', icon: '🏠', type: 'borrowed', initial_balance: -3200000 });
+  // Обязательные платежи: ипотека и долг другу задают, сколько и до какого числа вносить в месяц.
+  const friend = account({ name: 'Друг Олег', icon: '🤝', type: 'lent', initial_balance: -40000, monthly_payment: 10000, payment_day: 20 });
+  const mortgage = account({ name: 'Ипотека', icon: '🏠', type: 'borrowed', initial_balance: -3200000, monthly_payment: 48000, payment_day: 6 });
 
   const cat = (name, kind = 'expense') =>
     db.categories.find((c) => c.household_id === hh && c.name === name && c.kind === kind);
@@ -143,6 +145,7 @@ function seedSample(hh) {
     spend(at(20), 1200, cash, 'Аптека и врачи', 'Аптека', PARTNER_ID);
     spend(at(22), 990, card, 'Подписки', 'Кино-сервис');
     move(at(25), 12000, card, credit, 'Погашение кредитки');
+    if (m >= 1 && m <= 3) move(at(19), 10000, card, friend, 'Возврат долга Олегу');
   }
   move(day(4, 1), 10000, card, broker, 'Купили облигации');
   // Закрыли Сбербанк: перевели остаток и убрали счёт в архив.

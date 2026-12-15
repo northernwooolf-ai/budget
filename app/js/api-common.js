@@ -1,7 +1,7 @@
 // Общее для обеих реализаций хранилища (Supabase и демо).
 
 export const ACCOUNT_FIELDS = ['name', 'icon', 'type', 'initial_balance', 'credit_limit', 'archived', 'sort',
-  'card_style', 'card_last4', 'card_image', 'liquid'];
+  'card_style', 'card_last4', 'card_image', 'liquid', 'monthly_payment', 'payment_day'];
 export const CATEGORY_FIELDS = ['name', 'kind', 'group_id', 'icon', 'monthly_limit', 'limit_from', 'limit_until', 'archived', 'sort'];
 export const GROUP_FIELDS = ['name', 'kind', 'monthly_limit', 'sort'];
 export const CASHBACK_FIELDS = ['month', 'account_id', 'label', 'percent', 'category_ids'];
@@ -24,6 +24,7 @@ export function friendlyError(err) {
   }
   const msg = err?.message || String(err);
   if (/'liquid' column/i.test(msg)) return new Error('Чтобы отмечать ликвидные вклады, запустите в Supabase файл update-4-liquid.sql');
+  if (/'(monthly_payment|payment_day)' column/i.test(msg)) return new Error('Чтобы задавать платежи по долгам, запустите в Supabase файл update-8-debt-payments.sql');
   if (/mark_reconciled/i.test(msg)) return new Error('Чтобы отмечать сверку счетов, запустите в Supabase файл update-7-reconcile.sql');
   if (/'limit_(from|until)' column/i.test(msg)) return new Error('Чтобы задавать срок лимитов, запустите в Supabase файл update-5-limit-period.sql');
   // Обновление, которое база не пропустила по правам, возвращает 0 строк.

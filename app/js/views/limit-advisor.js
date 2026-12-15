@@ -2,12 +2,13 @@
 // уходят в GigaChat, предложенные лимиты можно поправить или снять галочку, и только потом они применяются.
 // Предложение хранится на устройстве, пока его явно не применят или не отменят.
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
-import { api } from '../api.js?v=2612151440';
-import { state, saveCategoryLimits, ADVICE_KEY, toast } from '../store.js?v=2612151440';
-import { isoDate, parseIso, today, rub, money, parseAmount, amountToInput } from '../utils.js?v=2612151440';
-import { categoryTree, categoryLabel, groupLabel } from '../categories.js?v=2612151440';
-import { expanded, toggleIn } from '../ui-state.js?v=2612151440';
-import { Icon } from '../components.js?v=2612151440';
+import { api } from '../api.js?v=2612151930';
+import { state, saveCategoryLimits, ADVICE_KEY, toast } from '../store.js?v=2612151930';
+import { isoDate, parseIso, today, rub, money, parseAmount, amountToInput } from '../utils.js?v=2612151930';
+import { categoryTree, categoryLabel, groupLabel } from '../categories.js?v=2612151930';
+import { expanded, toggleIn } from '../ui-state.js?v=2612151930';
+import { Icon } from '../components.js?v=2612151930';
+import { plannedDebtTotal } from '../debts.js?v=2612151930';
 
 const DAYS = 90;
 const WINDOW_DAYS = 30; // для расчёта период делится на три отрезка: так виден разовый всплеск
@@ -183,6 +184,8 @@ export const LimitAdvisor = {
 
     const selected = computed(() => rows.value.filter((r) => r.include));
     const total = computed(() => selected.value.reduce((s, r) => s + (parseAmount(r.value) || 0), 0));
+    // Платежи по долгам за тот же срок: по одному платежу на каждый полный месяц, но не меньше одного.
+    const debts = computed(() => (advice.value ? plannedDebtTotal() * Math.max(1, Math.round(advice.value.days / 30)) : 0));
     const label = (c) => categoryLabel(tree.value, c);
 
     // Траты, на которых основано предложение: загружаются при первом раскрытии.
@@ -233,7 +236,7 @@ export const LimitAdvisor = {
     }
 
     return {
-      state, busy, saving, error, rows, period, advice, selected, total, label, openId, spending, spendingError, toggle,
+      state, busy, saving, error, rows, period, advice, selected, total, debts, label, openId, spending, spendingError, toggle,
       spendingOf, sumOf, accName, shortDate, apply, cancel, calculate, rub, money, until, minDate, maxDate, untilDays,
       sections, openSections, toggleSection, checkedIn, DAYS,
     };
@@ -281,7 +284,7 @@ export const LimitAdvisor = {
             </div>
           </template>
         </div>
-        <p class="hint advice-total">Сумма отмеченных лимитов: <b>{{ rub(total) }}</b><template v-if="advice.income"> · обычный доход за такой срок {{ rub(advice.income) }}</template></p>
+        <p class="hint advice-total">Сумма отмеченных лимитов: <b>{{ rub(total) }}</b><template v-if="debts"> · платежи по долгам {{ rub(debts) }}</template><template v-if="advice.income"> · обычный доход за такой срок {{ rub(advice.income) }}</template><template v-if="advice.income && debts"> · свободно <b :class="{ negative: advice.income - total - debts < 0 }">{{ rub(advice.income - total - debts) }}</b></template></p>
       </template>
       <form v-else id="advice-date" class="stack" @submit.prevent="calculate">
         <label class="field"><span>Установить лимиты до</span>
