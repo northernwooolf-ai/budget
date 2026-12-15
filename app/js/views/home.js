@@ -1,10 +1,10 @@
 // Главная: сводка, счета по группам, выписка по счёту и редактор счёта.
 import { ref, reactive, computed, watch } from 'vue';
 import { api } from '../api.js?v=2612151440';
-import { state, isAdmin, canDeleteTx, deleteTransaction, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast } from '../store.js?v=2612151440';
+import { state, isAdmin, canDeleteTx, deleteTransaction, saveAccount, markReconciled, saveStartBalances, deleteAccount, setArchived, reorder, toast, shiftMonth, currentMonthIso } from '../store.js?v=2612151440';
 import { limitStatus } from '../categories.js?v=2612151440';
 import { expanded, toggleIn, simpleView } from '../ui-state.js?v=2612151440';
-import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso } from '../utils.js?v=2612151440';
+import { money, rub, parseAmount, amountToInput, bySort, localGet, localSet, monthLabel, parseIso, isoDate } from '../utils.js?v=2612151440';
 import { ACCOUNT_TYPES, typeOf, peopleNote, canBeLiquid, creditState } from '../account-types.js?v=2612151440';
 import { Icon, Modal, EmojiPicker, ConfirmButton, DragLockButton, vSortable, vLongPress, vSwipeLeft } from '../components.js?v=2612151440';
 import { useLookups, swipeDelete, TxEditor, copyOfTx } from './operations.js?v=2612151440';
@@ -457,9 +457,24 @@ export const HomeView = {
       editing.value = a;
     }
 
+    // Месяц на главной листается стрелками или свайпом по сводке месяца — тот же, что в операциях и отчётах.
+    const isCurrentMonth = computed(() => isoDate(state.month) === currentMonthIso());
+    const toCurrentMonth = () => {
+      const [y, m] = currentMonthIso().split('-').map(Number);
+      shiftMonth((y - state.month.getFullYear()) * 12 + (m - 1 - state.month.getMonth()));
+    };
+    let touch = null;
+    const onTouchStart = (e) => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY }; };
+    function onTouchEnd(e) {
+      if (!touch) return;
+      const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+      touch = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) shiftMonth(dx < 0 ? 1 : -1);
+    }
+
     return {
       state, editing, viewing, startOpen, needsStart, collapsed, showArchive, toggle, groups, archived, totals, withLiquid, details, month, alerts,
-      editAccount, reorder, money, rub, monthLabel, Math, admin: computed(isAdmin), simpleView, simpleAccounts,
+      editAccount, reorder, money, rub, monthLabel, Math, shiftMonth, isCurrentMonth, toCurrentMonth, onTouchStart, onTouchEnd, admin: computed(isAdmin), simpleView, simpleAccounts,
     };
   },
   template: `
@@ -526,8 +541,13 @@ export const HomeView = {
           поправьте остаток через «Изменить» в карточке счёта.
         </p>
         <!-- Как в таблице: месяц плашкой, ниже расходы — итог — доходы (в целых рублях, чтобы влезало). -->
-        <div class="month-sum">
-          <div class="plate">{{ monthLabel(state.month) }}</div>
+        <div class="month-sum" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
+          <div class="month-sum-nav">
+            <button type="button" class="icon-btn" aria-label="Предыдущий месяц" @click="shiftMonth(-1)"><icon name="left" :size="18"/></button>
+            <button type="button" class="plate" :disabled="isCurrentMonth" :title="isCurrentMonth ? '' : 'Вернуться к текущему месяцу'"
+              @click="toCurrentMonth">{{ monthLabel(state.month) }}</button>
+            <button type="button" class="icon-btn" aria-label="Следующий месяц" @click="shiftMonth(1)"><icon name="right" :size="18"/></button>
+          </div>
           <div class="month-sum-row">
             <div><small>Расходы</small><b class="negative">{{ rub(month.expense) }}</b></div>
             <div><small>Итог</small>
@@ -537,7 +557,7 @@ export const HomeView = {
         </div>
       </div>
 
-      <cashback-card/>
+      <cashback-card :month="state.month"/>
 
       <div v-if="alerts.length" class="card pad alerts">
         <div v-for="c in alerts" :key="c.id" :class="['alert', c.ratio > 1 ? 'over' : 'warn']">
