@@ -1262,3 +1262,7 @@ html.modal-open { overflow: hidden; }
 .debt-payments .card-head { align-items: baseline; }
 .debt-payments .limits { margin-top: 10px; }
 .month-plan { margin: 0 0 14px; }
+.kv-btn { width: 100%; background: none; border: 0; padding-left: 0; padding-right: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kv-btn .chev { vertical-align: middle; }
+.kv-hint { display: block; font-size: .75rem; color: var(--muted); }
+.month-payments { padding: 10px 0 12px; }

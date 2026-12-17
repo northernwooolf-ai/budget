@@ -481,6 +481,15 @@ export const HomeView = {
     const paymentsSum = computed(() => payments.value.reduce((s, p) => ({
       planned: s.planned + p.planned, paid: s.paid + Math.min(p.paid, p.planned),
     }), { planned: 0, paid: 0 }));
+    // План месяца: платёж по плану, а если внесли больше — по факту; закрытый долг — только внесённое.
+    const plan = computed(() => {
+      let debts = 0, paid = 0;
+      for (const p of payments.value) {
+        debts += p.status === 'closed' ? p.paid : Math.max(p.paid, p.planned);
+        paid += p.paid;
+      }
+      return { debts, paid, free: month.value.income - month.value.expense - debts };
+    });
     const dayText = (d) => `до ${d}-го`;
     const paymentNote = (p) => ({
       done: '✓ Внесено',
@@ -517,7 +526,7 @@ export const HomeView = {
 
     return {
       state, editing, viewing, startOpen, needsStart, collapsed, showArchive, toggle, groups, archived, totals, withLiquid, details, month, alerts,
-      flow, hasDebtFlow, flowOpen, payments, paymentsSum, paymentNote, paymentLevel, signed,
+      flow, hasDebtFlow, flowOpen, payments, paymentsSum, plan, paymentNote, paymentLevel, signed,
       editAccount, reorder, money, rub, monthLabel, Math, shiftMonth, isCurrentMonth, toCurrentMonth, onTouchStart, onTouchEnd, admin: computed(isAdmin), simpleView, simpleAccounts,
     };
   },
@@ -592,50 +601,33 @@ export const HomeView = {
               @click="toCurrentMonth">{{ monthLabel(state.month) }}</button>
             <button type="button" class="icon-btn" aria-label="Следующий месяц" @click="shiftMonth(1)"><icon name="right" :size="18"/></button>
           </div>
-          <div class="month-sum-row">
-            <div><small>Расходы</small><b class="negative">{{ rub(month.expense) }}</b></div>
-            <div><small>Итог</small>
-              <b :class="month.diff < 0 ? 'negative' : 'income'">{{ Math.trunc(month.diff) > 0 ? '+' : '' }}{{ rub(month.diff) }}</b></div>
-            <div><small>Доходы</small><b class="income">{{ rub(month.income) }}</b></div>
+          <!-- Месяц одним вычитанием: доходы − расходы − платежи по долгам = свободно. -->
+          <div class="kv-list month-plan-home">
+            <div class="kv"><span>Доходы</span><b class="income">{{ rub(month.income) }}</b></div>
+            <div class="kv"><span>− Расходы</span><b class="negative">{{ rub(month.expense) }}</b></div>
+            <button v-if="payments.length" type="button" class="kv kv-btn" :aria-expanded="flowOpen" @click="flowOpen = !flowOpen">
+              <span>− Платежи по долгам <icon name="down" :class="['chev', { closed: !flowOpen }]" :size="14"/>
+                <small class="kv-hint">внесено {{ rub(plan.paid) }}</small></span>
+              <b class="negative">{{ rub(plan.debts) }}</b>
+            </button>
+            <ul v-if="payments.length && flowOpen" class="limits month-payments">
+              <li v-for="p in payments" :key="p.account.id">
+                <div class="limit-top">
+                  <span class="limit-name"><span aria-hidden="true">{{ p.account.icon }}</span> {{ p.account.name }}</span>
+                  <span class="limit-sum">{{ rub(p.paid) }} <span class="muted">из {{ rub(p.planned) }}</span></span>
+                </div>
+                <div class="progress"><div :class="['progress-fill', paymentLevel(p)]" :style="{ width: Math.min(100, p.paid / p.planned * 100) + '%' }"></div></div>
+                <small :class="['limit-note', paymentLevel(p) === 'over' ? 'over' : '']">{{ paymentNote(p) }}</small>
+              </li>
+            </ul>
+            <div class="kv kv-total"><span>{{ plan.free < 0 ? 'Не хватает' : 'Свободно' }}</span>
+              <b :class="plan.free < 0 ? 'negative' : 'income'">{{ rub(Math.abs(plan.free)) }}</b></div>
           </div>
-          <!-- Итог — это прибыль или убыток. Деньги за месяц — сколько денег на счетах прибавилось с учётом долгов. -->
-          <button v-if="hasDebtFlow" type="button" class="plate month-cash" :aria-expanded="flowOpen" @click="flowOpen = !flowOpen">
-            <span>С учётом долгов</span>
-            <b :class="flow.cash < 0 ? 'negative' : 'income'">{{ signed(flow.cash) }}</b>
-            <icon name="down" :class="['chev', { closed: !flowOpen }]" :size="16"/>
-          </button>
-          <div v-if="hasDebtFlow && flowOpen" class="kv-list month-cash-list">
-            <div class="kv"><span>Итог месяца: доходы минус расходы</span><b>{{ signed(flow.diff) }}</b></div>
-            <div v-if="flow.onDebt" class="kv"><span>{{ flow.onDebt > 0 ? 'Потрачено в долг (кредитки, займы), платить позже' : 'Пришло на кредитки и займы' }}</span>
-              <b>{{ signed(flow.onDebt) }}</b></div>
-            <div v-if="flow.paidOut" class="kv"><span>Платежи по долгам и выданные займы</span><b class="negative">{{ signed(-flow.paidOut) }}</b></div>
-            <div v-if="flow.received" class="kv"><span>Взяли в долг или нам вернули</span><b>{{ signed(flow.received) }}</b></div>
-            <div class="kv kv-total"><span>Деньги на счетах за месяц</span>
-              <b :class="{ negative: flow.cash < 0 }">{{ signed(flow.cash) }}</b></div>
-            <p class="hint kv-note">Возврат долга не расход, поэтому в итог месяца не входит. А здесь видно, сколько денег на самом деле осталось после платежей.</p>
-          </div>
+          <p class="hint kv-note">Платежи по долгам считаются по плану, даже если срок ещё не наступил: «Свободно» — то, что останется после всех обязательных платежей. Покупки с кредитки — обычные расходы.</p>
         </div>
       </div>
 
       <cashback-card :month="state.month"/>
-
-      <div v-if="payments.length" class="card pad debt-payments">
-        <div class="card-head">
-          <h2>Обязательные платежи</h2>
-          <span class="limit-sum">{{ rub(paymentsSum.paid) }} <span class="muted">из {{ rub(paymentsSum.planned) }}</span></span>
-        </div>
-        <ul class="limits">
-          <li v-for="p in payments" :key="p.account.id">
-            <div class="limit-top">
-              <span class="limit-name"><span aria-hidden="true">{{ p.account.icon }}</span> {{ p.account.name }}</span>
-              <span class="limit-sum">{{ rub(p.paid) }} <span class="muted">из {{ rub(p.planned) }}</span></span>
-            </div>
-            <div class="progress"><div :class="['progress-fill', paymentLevel(p)]" :style="{ width: Math.min(100, p.paid / p.planned * 100) + '%' }"></div></div>
-            <small :class="['limit-note', paymentLevel(p) === 'over' ? 'over' : '']">{{ paymentNote(p) }}</small>
-          </li>
-        </ul>
-        <p class="hint kv-note">Внесённое считается по переводам на счёт долга. Платёж и срок меняются в карточке счёта.</p>
-      </div>
 
       <div v-if="alerts.length" class="card pad alerts">
         <div v-for="c in alerts" :key="c.id" :class="['alert', c.ratio > 1 ? 'over' : 'warn']">

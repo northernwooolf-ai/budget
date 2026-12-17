@@ -10,6 +10,9 @@ import { typeOf, creditState } from './account-types.js?v=2612151930';
 const DEBT_TYPES = new Set(['credit', 'borrowed', 'lent']);
 export const isDebtType = (typeId) => DEBT_TYPES.has(typeId);
 const isDebt = (account) => !!account && isDebtType(typeOf(account).id);
+// Обязательные платежи — только кредиты, займы и люди. Покупки с кредитки уже учтены как расходы,
+// поэтому её погашение платежом не считается, иначе одни и те же деньги посчитаются дважды.
+const hasPayment = (a) => !a.archived && isDebt(a) && typeOf(a).id !== 'credit' && Number(a.monthly_payment) > 0;
 
 const SOON_DAYS = 5; // за сколько дней до срока платёж подсвечивается
 
@@ -30,7 +33,7 @@ export function debtPayments(transactions = state.transactions, month = state.mo
   const past = monthIso.slice(0, 7) < nowIso.slice(0, 7);
   const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   return state.accounts
-    .filter((a) => !a.archived && isDebt(a) && Number(a.monthly_payment) > 0)
+    .filter(hasPayment)
     .sort(bySort)
     .map((a) => {
       const planned = Number(a.monthly_payment);
@@ -53,7 +56,7 @@ export function debtPayments(transactions = state.transactions, month = state.mo
 
 // Сумма плановых платежей по долгам в месяц.
 export const plannedDebtTotal = () => state.accounts
-  .filter((a) => !a.archived && isDebt(a) && Number(a.monthly_payment) > 0)
+  .filter(hasPayment)
   .reduce((s, a) => s + Number(a.monthly_payment), 0);
 
 // Деньги за месяц: насколько изменились наши деньги (наличные, карты, вклады, инвестиции).
